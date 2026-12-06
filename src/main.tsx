@@ -5,6 +5,7 @@ import '@fontsource-variable/inter';
 import '@fontsource-variable/dm-sans';
 import '@fontsource/dm-serif-display';
 import './styles.css';
+import './visual.css';
 import { api, dateLabel, initials } from './services';
 import { Brand, Empty, ErrorNotice, Form, Loading, Modal, type RecordData, type User, useData } from './ui';
 import { Dashboard } from './dashboard';
@@ -111,7 +112,7 @@ function App(){
   </div>;
 }
 function PublicDemo() {
-  return <div className="catalog"><header className="public-header"><Brand/><a className="btn secondary" href="/">Voltar ao login</a></header>
+  return <div className="catalog demo-catalog"><header className="public-header"><Brand/><a className="btn secondary" href="/">Voltar ao login</a></header>
     <main className="content"><p className="notice">Demonstração · dados fictícios para consulta</p><Dashboard demo/></main>
   </div>;
 }
