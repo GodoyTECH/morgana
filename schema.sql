@@ -1,0 +1,134 @@
+CREATE TABLE roles (name text PRIMARY KEY);
+INSERT INTO roles VALUES ('admin'),('owner'),('resident');
+CREATE TABLE users (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text NOT NULL, email text NOT NULL UNIQUE,
+ password_hash text NOT NULL, role text NOT NULL REFERENCES roles(name), active boolean NOT NULL DEFAULT true,
+ must_change_password boolean NOT NULL DEFAULT false
+);
+CREATE TABLE user_permissions (
+ user_id uuid REFERENCES users(id), permission text NOT NULL CHECK (permission IN ('manage_settings', 'manage_rentals', 'manage_maintenance')),
+ PRIMARY KEY(user_id, permission)
+);
+CREATE TABLE sessions (
+ token_hash text PRIMARY KEY, user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ expires_at timestamptz NOT NULL
+);
+CREATE INDEX sessions_user_idx ON sessions(user_id);
+CREATE TABLE login_limits (scope text PRIMARY KEY, attempts integer NOT NULL, expires_at timestamptz NOT NULL);
+CREATE TABLE properties (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text NOT NULL, street text NOT NULL, number text NOT NULL DEFAULT '',
+ complement text NOT NULL DEFAULT '', district text NOT NULL, city text NOT NULL, state text NOT NULL,
+ postal_code text NOT NULL DEFAULT '', description text NOT NULL DEFAULT '', features text NOT NULL DEFAULT '',
+ notes text NOT NULL DEFAULT '', active boolean NOT NULL DEFAULT true
+);
+CREATE TABLE units (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), property_id uuid NOT NULL REFERENCES properties(id),
+ name text NOT NULL, description text NOT NULL DEFAULT '', features text NOT NULL DEFAULT '',
+ rooms integer NOT NULL DEFAULT 1 CHECK (rooms >= 1), bathroom boolean NOT NULL DEFAULT true,
+ kitchen boolean NOT NULL DEFAULT true, furnished boolean NOT NULL DEFAULT false,
+ rent numeric(12,2) NOT NULL CHECK (rent >= 0), fees numeric(12,2) NOT NULL DEFAULT 0 CHECK (fees >= 0),
+ due_day integer NOT NULL DEFAULT 5 CHECK (due_day BETWEEN 1 AND 31),
+ status text NOT NULL CHECK (status IN ('Disponível','Reservada','Ocupada','Em manutenção','Inativa')),
+ UNIQUE(property_id, name)
+);
+CREATE TABLE residents (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid UNIQUE REFERENCES users(id),
+ name text NOT NULL, phone text NOT NULL, email text NOT NULL DEFAULT '',
+ notes text NOT NULL DEFAULT '', active boolean NOT NULL DEFAULT true
+);
+CREATE TABLE leases (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), unit_id uuid NOT NULL REFERENCES units(id),
+ resident_id uuid NOT NULL REFERENCES residents(id), started_on date NOT NULL, ended_on date,
+ rent numeric(12,2) NOT NULL CHECK (rent >= 0), due_day integer NOT NULL CHECK (due_day BETWEEN 1 AND 31),
+ CHECK (ended_on IS NULL OR ended_on >= started_on)
+);
+CREATE EXTENSION IF NOT EXISTS btree_gist;
+ALTER TABLE leases ADD CONSTRAINT leases_unit_period_excl EXCLUDE USING gist
+ (unit_id WITH =, daterange(started_on, ended_on, '[]') WITH &&);
+ALTER TABLE leases ADD CONSTRAINT leases_resident_period_excl EXCLUDE USING gist
+ (resident_id WITH =, daterange(started_on, ended_on, '[]') WITH &&);
+CREATE TABLE rental_charges (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), lease_id uuid NOT NULL REFERENCES leases(id),
+ month date NOT NULL CHECK (extract(day from month) = 1), base numeric(12,2) NOT NULL CHECK (base >= 0),
+ fees numeric(12,2) NOT NULL CHECK (fees >= 0), discount numeric(12,2) NOT NULL CHECK (discount BETWEEN 0 AND base + fees),
+ due_on date NOT NULL, notes text NOT NULL DEFAULT '', UNIQUE(lease_id, month)
+);
+CREATE TABLE rental_payments (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), charge_id uuid NOT NULL REFERENCES rental_charges(id),
+ amount numeric(12,2) NOT NULL CHECK (amount > 0), paid_on date NOT NULL, recorded_by uuid NOT NULL REFERENCES users(id),
+ notes text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX rental_payments_charge_idx ON rental_payments(charge_id);
+CREATE TABLE pix_settings (
+ id boolean PRIMARY KEY DEFAULT true CHECK (id), key text NOT NULL DEFAULT '', key_type text NOT NULL DEFAULT '',
+ beneficiary text NOT NULL DEFAULT '', bank text NOT NULL DEFAULT '', instructions text NOT NULL DEFAULT ''
+);
+INSERT INTO pix_settings DEFAULT VALUES;
+CREATE TABLE app_settings (
+ id boolean PRIMARY KEY DEFAULT true CHECK (id), caretaker_phone text NOT NULL DEFAULT '',
+ public_phone text NOT NULL DEFAULT '', public_email text NOT NULL DEFAULT ''
+);
+INSERT INTO app_settings DEFAULT VALUES;
+CREATE TABLE listings (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), unit_id uuid NOT NULL UNIQUE REFERENCES units(id),
+ title text NOT NULL, description text NOT NULL, price numeric(12,2) CHECK (price >= 0),
+ published boolean NOT NULL DEFAULT false, show_district boolean NOT NULL DEFAULT true
+);
+CREATE TABLE maintenance_tickets (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), number integer GENERATED ALWAYS AS IDENTITY UNIQUE,
+ resident_id uuid NOT NULL REFERENCES residents(id), unit_id uuid NOT NULL REFERENCES units(id),
+ category text NOT NULL, location text NOT NULL, description text NOT NULL,
+ priority text NOT NULL CHECK (priority IN ('Normal','Alta','Urgente')),
+ status text NOT NULL DEFAULT 'Aberto' CHECK (status IN ('Aberto','Em análise','Aguardando atendimento','Em andamento','Aguardando material','Concluído','Cancelado')),
+ assigned_to uuid REFERENCES users(id), created_at timestamptz NOT NULL DEFAULT now(),
+ started_at timestamptz, closed_at timestamptz, resolution text, outcome text, extra_problem boolean,
+ materials text, final_notes text
+);
+CREATE INDEX tickets_resident_idx ON maintenance_tickets(resident_id);
+CREATE INDEX tickets_unit_idx ON maintenance_tickets(unit_id);
+CREATE TABLE ticket_history (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), ticket_id uuid NOT NULL REFERENCES maintenance_tickets(id),
+ actor_id uuid NOT NULL REFERENCES users(id), detail text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX ticket_history_ticket_idx ON ticket_history(ticket_id);
+CREATE TABLE media (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), object_key text NOT NULL UNIQUE,
+ mime text NOT NULL, bytes integer NOT NULL CHECK (bytes > 0),
+ position integer NOT NULL DEFAULT 0 CHECK (position >= 0), uploaded_by uuid NOT NULL REFERENCES users(id)
+);
+CREATE TABLE property_photos (media_id uuid PRIMARY KEY REFERENCES media(id), property_id uuid NOT NULL REFERENCES properties(id));
+CREATE TABLE listing_photos (media_id uuid PRIMARY KEY REFERENCES media(id), listing_id uuid NOT NULL REFERENCES listings(id));
+CREATE TABLE ticket_attachments (
+ media_id uuid PRIMARY KEY REFERENCES media(id), ticket_id uuid NOT NULL REFERENCES maintenance_tickets(id),
+ phase text NOT NULL CHECK (phase IN ('Solicitação','Antes','Depois'))
+);
+CREATE TABLE work_settings (
+ id boolean PRIMARY KEY DEFAULT true CHECK (id), hourly_rate numeric(12,2) NOT NULL DEFAULT 0 CHECK (hourly_rate >= 0),
+ rent_percent numeric(5,2) NOT NULL DEFAULT 50 CHECK (rent_percent BETWEEN 0 AND 100)
+);
+INSERT INTO work_settings DEFAULT VALUES;
+CREATE TABLE work_days (
+ user_id uuid NOT NULL REFERENCES users(id), work_date date NOT NULL,
+ rent_percent numeric(5,2) NOT NULL CHECK (rent_percent BETWEEN 0 AND 100),
+ PRIMARY KEY(user_id, work_date)
+);
+CREATE TABLE work_sessions (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL,
+ work_date date NOT NULL, started_at timestamptz NOT NULL DEFAULT now(), ended_at timestamptz,
+ hourly_rate numeric(12,2) NOT NULL CHECK (hourly_rate >= 0),
+ FOREIGN KEY(user_id, work_date) REFERENCES work_days(user_id, work_date),
+ CHECK (ended_at IS NULL OR ended_at >= started_at)
+);
+CREATE UNIQUE INDEX work_one_open_session ON work_sessions(user_id) WHERE ended_at IS NULL;
+CREATE TABLE work_discounts (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL, work_date date NOT NULL,
+ amount numeric(12,2) NOT NULL CHECK (amount > 0), reason text NOT NULL, notes text NOT NULL DEFAULT '',
+ created_by uuid NOT NULL REFERENCES users(id), created_at timestamptz NOT NULL DEFAULT now(), deleted_at timestamptz,
+ FOREIGN KEY(user_id, work_date) REFERENCES work_days(user_id, work_date)
+);
+CREATE INDEX work_sessions_day_idx ON work_sessions(work_date);
+CREATE INDEX work_discounts_day_idx ON work_discounts(work_date);
+CREATE TABLE activity_logs (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), actor_id uuid NOT NULL REFERENCES users(id), action text NOT NULL,
+ entity text NOT NULL, entity_id uuid, detail jsonb NOT NULL DEFAULT '{}', created_at timestamptz NOT NULL DEFAULT now()
+);

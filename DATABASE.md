@@ -1,0 +1,21 @@
+# PostgreSQL
+
+A criação inicial está em `schema.sql` e em `database/migrations/001_initial.sql`. Rode o migrador, que usa um bloqueio transacional e aplica apenas arquivos pendentes registrados em `schema_migrations`. A extensão `btree_gist` sustenta as restrições de sobreposição em locações.
+
+| Área | Tabelas |
+| --- | --- |
+| Acesso | `roles`, `users`, `user_permissions`, `sessions`, `login_limits` |
+| Imóveis | `properties`, `units`, `residents`, `leases`, `listings` |
+| Aluguéis | `rental_charges`, `rental_payments`, `pix_settings` |
+| Manutenção | `maintenance_tickets`, `ticket_history`, `ticket_attachments` |
+| Fotografias | `media`, `property_photos`, `listing_photos` |
+| Trabalho | `work_sessions`, `work_days`, `work_settings`, `work_discounts` |
+| Administração | `app_settings`, `activity_logs` |
+
+As chaves UUID, as chaves estrangeiras e as restrições preservam os vínculos. As datas de competência usam `date`. Eventos usam `timestamptz` e o dia operacional usa `America/Sao_Paulo`. Valores monetários usam `numeric`. A API calcula saldos e arredonda em centavos.
+
+A cobrança registra valor, taxas e desconto próprios. Confirmar um pagamento bloqueia a cobrança na transação e verifica o saldo antes da inserção. Receber parcialmente preserva o valor em aberto.
+
+Cada sessão registra o valor por hora vigente no início. O percentual fica registrado por zelador e dia de referência. O relatório soma as sessões do dia, desconta uma vez cada lançamento ativo e divide o líquido diário positivo. Saldo negativo aparece como dívida. Sessões que atravessam a meia-noite pertencem ao dia em que começaram. Descontos excluídos são arquivados.
+
+A trilha de auditoria registra as principais mutações e preserva identificadores, horário e autor. Backups dos objetos devem acompanhar backups do banco, pois o banco guarda somente metadados de fotos.

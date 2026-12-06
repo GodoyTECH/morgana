@@ -1,0 +1,337 @@
+import express from 'express';
+import helmet from 'helmet';
+import bcrypt from 'bcryptjs';
+import { z, ZodError } from 'zod';
+import { rows, transaction } from './db.mjs';
+import { HttpError, identifier, authenticate, readSession, closeSession, signedIn, staff, write, hashPassword, canWrite, protectOrigin } from './security.mjs';
+import { schemas, selectors, saveRecord, first, audit, localDate, shiftDays, cents, charges, activeResident, tickets, publicListings, workReport, day, dueDay, short, optional, money, phone, email, categories, ticketStates } from './models.mjs';
+import { media, readPublicPhoto } from './media.mjs';
+
+export const app = express();
+app.disable('x-powered-by');
+if (process.env.NETLIFY) app.set('trust proxy',1);
+app.use(helmet({contentSecurityPolicy:{directives:{upgradeInsecureRequests:process.env.NODE_ENV==='production'?[]:null, styleSrc:["'self'","'unsafe-inline'"], scriptSrc:["'self'"]}}, strictTransportSecurity:process.env.NODE_ENV==='production'}));
+const api=express.Router();
+app.use('/api',api);
+api.use((_req,res,next) => { res.set('Cache-Control','no-store'); next(); });
+api.use(protectOrigin,express.json({limit:'96kb'}));
+const result=(res,data)=>res.status(201).json(data);
+const portPhone=phone.or(z.literal(''));
+const workDateSql="(now() AT TIME ZONE 'America/Sao_Paulo')::date";
+
+api.get('/health',async (_req,res) => { await rows('SELECT 1 FROM app_settings'); res.json({status:'ok'}); });
+api.get('/public/listings',async (_req,res) => {
+  const [listings,[contact]] = await Promise.all([publicListings(),rows('SELECT public_phone,public_email FROM app_settings')]);
+  res.json({listings,contact,demo:process.env.MORGANA_DEMO==='1'});
+});
+api.get('/public/photos/:id',readPublicPhoto);
+api.post('/login',authenticate);
+api.use(readSession);
+api.get('/session',(req,res)=>res.json({user:req.user||null,demo:process.env.MORGANA_DEMO==='1'}));
+api.post('/logout',async (req,res)=>{ await closeSession(req,res); res.json({ok:true}); });
+api.use(signedIn);
+api.post('/password',async (req,res)=>{
+  const input=z.object({current:z.string().max(72),password:z.string()}).parse(req.body);
+  const newHash=await hashPassword(input.password);
+  await transaction(async db=>{
+    const [account]=await rows('SELECT password_hash FROM users WHERE id=$1 FOR UPDATE',[req.user.id],db);
+    if (!(await bcrypt.compare(input.current,account.password_hash))) throw new HttpError(400,'Senha atual incorreta.');
+    await rows('UPDATE users SET password_hash=$2,must_change_password=false WHERE id=$1',[req.user.id,newHash],db);
+    await rows('DELETE FROM sessions WHERE user_id=$1 AND token_hash<>$2',[req.user.id,req.sessionHash],db);
+    await audit(db,req.user.id,'change-password','users',req.user.id);
+  });
+  res.json({ok:true});
+});
+api.use('/media',media);
+api.get('/resident',async (req,res)=>{
+  if(req.user.role!=='resident') throw new HttpError(403,'Portal exclusivo para moradores.');
+  const profile=await activeResident(req.user.id);
+  const [rent,requests,[pix]]=await Promise.all([charges(profile.id,profile.unit_id),tickets(profile.id,profile.unit_id),rows('SELECT key,key_type,beneficiary,bank,instructions FROM pix_settings')]);
+  res.json({profile,charges:rent.map(({notes,...charge})=>charge),tickets:requests,pix});
+});
+api.get('/tickets/:id',async (req,res)=>{
+  const id=identifier.parse(req.params.id);
+  const resident=req.user.role==='resident'?await activeResident(req.user.id):null;
+  const ticket=first((await tickets(resident?.id,resident?.unit_id)).filter(t=>t.id===id));
+  const history=await rows('SELECT h.detail,h.created_at,u.name FROM ticket_history h JOIN users u ON u.id=h.actor_id WHERE h.ticket_id=$1 ORDER BY h.created_at',[id]);
+  res.json({ticket,history});
+});
+api.post('/tickets',async (req,res)=>{
+  const input=z.object({resident_id:identifier.optional(),category:z.enum(categories),location:short(),description:short(3000),priority:z.enum(['Normal','Alta','Urgente'])}).parse(req.body);
+  const isResident=req.user.role==='resident';
+  if(!isResident && !canWrite(req.user,'manage_maintenance')) throw new HttpError(403,'Sem permissão para abrir chamados.');
+  const linked=isResident?await activeResident(req.user.id):first(await rows(`SELECT r.id,u.id AS unit_id FROM residents r JOIN leases l ON l.resident_id=r.id
+    JOIN units u ON u.id=l.unit_id WHERE r.id=$1 AND r.active AND l.ended_on IS NULL AND l.started_on<=${workDateSql}`,[input.resident_id||null]),'Selecione um morador com locação ativa.');
+  const id=await transaction(async db=>{
+    const entry=await saveRecord(db,'maintenance_tickets',{resident_id:linked.id,unit_id:linked.unit_id,category:input.category,location:input.location,description:input.description,priority:input.priority});
+    await ticketEvent(db,entry.id,req.user.id,'Chamado aberto');
+    return entry.id;
+  });
+  const ticket=first((await tickets(linked.id,linked.unit_id)).filter(t=>t.id===id));
+  const [{caretaker_phone}]=await rows('SELECT caretaker_phone FROM app_settings');
+  const text=['NOVO CHAMADO - MORGANA KITNETS','Protocolo: '+ticket.protocol,'Morador: '+ticket.resident_name,'Telefone: '+ticket.phone,
+    'Imóvel: '+ticket.property_name,'Unidade: '+ticket.unit_name,'Endereço: '+ticket.address,'Categoria: '+ticket.category,
+    'Local: '+ticket.location,'Problema: '+ticket.description,'Prioridade: '+ticket.priority,
+    'Data: '+new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'}).format(new Date(ticket.created_at))].join('\n');
+  const digits=caretaker_phone.replace(/\D/g,'');
+  result(res,{ticket,whatsapp:digits?'https://wa.me/'+digits+'?text='+encodeURIComponent(text):null});
+});
+async function ticketEvent(db,id,actor,message) {
+  await rows('INSERT INTO ticket_history(ticket_id,actor_id,detail) VALUES($1,$2,$3)',[id,actor,message],db);
+  await audit(db,actor,'ticket-update','maintenance_tickets',id,{message});
+}
+
+api.use(staff);
+for(const [table,schema] of Object.entries(schemas)) {
+  api.get('/'+table,async (_req,res)=>res.json(await rows(selectors[table])));
+  const persist=async(req,res)=>{
+    const id=req.params.id?identifier.parse(req.params.id):null;
+    const value=schema.parse(req.body);
+    const saved=await transaction(async db=>{
+      if(table==='units') {
+        const existing=id?first(await rows('SELECT property_id FROM units WHERE id=$1 FOR UPDATE',[id],db)):null;
+        const contracts=existing?await rows('SELECT ended_on FROM leases WHERE unit_id=$1',[id],db):[];
+        const occupied=contracts.some(contract=>contract.ended_on===null);
+        if((occupied && ['Disponível','Reservada','Inativa'].includes(value.status)) || (!occupied && value.status==='Ocupada')) throw new HttpError(409,'A ocupação é controlada pela locação ativa.');
+        if(existing && contracts.length && value.property_id!==existing.property_id) throw new HttpError(409,'Uma unidade com histórico de locação não pode mudar de imóvel.');
+      }
+      if(table==='residents' && id && !value.active) {
+        first(await rows('SELECT id FROM residents WHERE id=$1 FOR UPDATE',[id],db));
+        if((await rows('SELECT id FROM leases WHERE resident_id=$1 AND ended_on IS NULL',[id],db)).length) throw new HttpError(409,'Encerre a locação antes de inativar o morador.');
+      }
+      const record=await saveRecord(db,table,value,id);
+      await audit(db,req.user.id,id?'update':'create',table,record.id);
+      return record;
+    });
+    res.status(id?200:201).json(saved);
+  };
+  api.post('/'+table,write('manage_rentals'),persist);
+  api.patch('/'+table+'/:id',write('manage_rentals'),persist);
+}
+api.get('/leases',async (_req,res)=>res.json(await rows(`SELECT l.id,l.unit_id,l.resident_id,l.started_on::text,l.ended_on::text,l.rent,l.due_day,
+  r.name AS resident_name,u.name AS unit_name,p.name AS property_name FROM leases l JOIN residents r ON r.id=l.resident_id
+  JOIN units u ON u.id=l.unit_id JOIN properties p ON p.id=u.property_id ORDER BY l.started_on DESC`)));
+api.post('/leases',write('manage_rentals'),async(req,res)=>{
+  const data=z.object({unit_id:identifier,resident_id:identifier,started_on:day,rent:money,due_day:dueDay}).parse(req.body);
+  if(data.started_on>localDate()) throw new HttpError(400,'Use uma data de início até hoje.');
+  result(res,await transaction(async db=>{
+    const unit=first(await rows('SELECT * FROM units WHERE id=$1 FOR UPDATE',[data.unit_id],db));
+    const resident=first(await rows('SELECT active FROM residents WHERE id=$1 FOR UPDATE',[data.resident_id],db));
+    if(!resident.active || !['Disponível','Reservada'].includes(unit.status)) throw new HttpError(409,'Selecione um morador ativo e uma unidade disponível ou reservada.');
+    const lease=await saveRecord(db,'leases',data);
+    await rows("UPDATE units SET status='Ocupada' WHERE id=$1",[data.unit_id],db);
+    await audit(db,req.user.id,'create','leases',lease.id);
+    return lease;
+  }));
+});
+api.patch('/leases/:id',write('manage_rentals'),async(req,res)=>{
+  const id=identifier.parse(req.params.id);
+  const data=z.object({rent:money,due_day:dueDay}).parse(req.body);
+  res.json(await transaction(async db=>{
+    const updated=first(await rows('UPDATE leases SET rent=$2,due_day=$3 WHERE id=$1 AND ended_on IS NULL RETURNING *',[id,data.rent,data.due_day],db));
+    await audit(db,req.user.id,'update','leases',id);
+    return updated;
+  }));
+});
+api.post('/leases/:id/end',write('manage_rentals'),async(req,res)=>{
+  const id=identifier.parse(req.params.id);
+  const {ended_on}=z.object({ended_on:day}).parse(req.body);
+  if(ended_on>localDate()) throw new HttpError(400,'Use uma data de encerramento até hoje.');
+  res.json(await transaction(async db=>{
+    first(await rows('SELECT u.id FROM units u JOIN leases l ON l.unit_id=u.id WHERE l.id=$1 FOR UPDATE OF u',[id],db));
+    const lease=first(await rows('UPDATE leases SET ended_on=$2 WHERE id=$1 AND ended_on IS NULL RETURNING *',[id,ended_on],db),'Locação ativa não encontrada.');
+    await rows("UPDATE units SET status='Disponível' WHERE id=$1 AND status='Ocupada'",[lease.unit_id],db);
+    await rows('DELETE FROM sessions WHERE user_id=(SELECT user_id FROM residents WHERE id=$1)',[lease.resident_id],db);
+    await audit(db,req.user.id,'end','leases',id);
+    return lease;
+  }));
+});
+api.post('/residents/:id/account',write('manage_rentals'),async(req,res)=>{
+  const id=identifier.parse(req.params.id);
+  const data=z.object({email:z.email(),password:z.string()}).parse(req.body);
+  const password_hash=await hashPassword(data.password);
+  result(res,await transaction(async db=>{
+    const resident=first(await rows('SELECT * FROM residents WHERE id=$1 FOR UPDATE',[id],db));
+    const account=await saveRecord(db,'users',{name:resident.name,email:data.email.toLowerCase(),password_hash,role:'resident',must_change_password:true},resident.user_id);
+    await rows('UPDATE residents SET user_id=$2,email=$3 WHERE id=$1',[id,account.id,account.email],db);
+    await rows('DELETE FROM sessions WHERE user_id=$1',[account.id],db);
+    await audit(db,req.user.id,'issue-temporary-password','residents',id);
+    return {id:account.id};
+  }));
+});
+
+api.get('/charges',async (_req,res)=>res.json(await charges()));
+api.get('/charges/:id/payments',async (req,res)=>res.json(await rows(`SELECT p.id,p.amount,p.paid_on::text,p.notes,u.name AS recorded_by
+  FROM rental_payments p JOIN users u ON u.id=p.recorded_by WHERE p.charge_id=$1 ORDER BY p.paid_on,p.created_at`,[identifier.parse(req.params.id)])));
+api.post('/charges',write('manage_rentals'),async (req,res)=>{
+  const input=z.object({lease_id:identifier,month:day,base:money.optional(),fees:money.optional(),discount:money,due_on:day.optional(),notes:optional()}).parse(req.body);
+  if(!input.month.endsWith('-01')) throw new HttpError(400,'Informe uma competência mensal.');
+  result(res,await transaction(async db=>{
+    const lease=first(await rows('SELECT l.rent,l.due_day,l.started_on::text,l.ended_on::text,u.fees FROM leases l JOIN units u ON u.id=l.unit_id WHERE l.id=$1',[input.lease_id],db));
+    const year=Number(input.month.slice(0,4)), month=Number(input.month.slice(5,7));
+    const lastDay=new Date(Date.UTC(year,month,0)).getUTCDate();
+    const lastDate=input.month.slice(0,8)+lastDay;
+    if(lease.started_on>lastDate || (lease.ended_on && lease.ended_on<input.month)) throw new HttpError(409,'A locação não estava vigente nessa competência.');
+    const due_on=input.due_on||input.month.slice(0,8)+String(Math.min(lastDay,lease.due_day)).padStart(2,'0');
+    const charge=await saveRecord(db,'rental_charges',{...input,due_on,base:input.base??lease.rent,fees:input.fees??lease.fees});
+    await audit(db,req.user.id,'create','rental_charges',charge.id);
+    return charge;
+  }));
+});
+api.post('/charges/:id/payments',write('manage_rentals'),async (req,res)=>{
+  const id=identifier.parse(req.params.id);
+  const data=z.object({amount:money.refine(n=>n>0,'Informe um valor positivo.'),paid_on:day,notes:optional()}).parse(req.body);
+  if(data.paid_on>localDate()) throw new HttpError(400,'Informe uma data de pagamento até hoje.');
+  result(res,await transaction(async db=>{
+    const [charge]=await rows('SELECT base+fees-discount AS total FROM rental_charges WHERE id=$1 FOR UPDATE',[id],db);
+    if(!charge) throw new HttpError(404,'Cobrança não encontrada.');
+    const [payment]=await rows('SELECT coalesce(sum(amount),0) AS paid FROM rental_payments WHERE charge_id=$1',[id],db);
+    if(cents(data.amount)>cents(charge.total)-cents(payment.paid)) throw new HttpError(409,'O pagamento excede o saldo da cobrança.');
+    const entry=await saveRecord(db,'rental_payments',{...data,charge_id:id,recorded_by:req.user.id});
+    await audit(db,req.user.id,'confirm-payment','rental_charges',id,{payment_id:entry.id});
+    return entry;
+  }));
+});
+api.get('/tickets',async (_req,res)=>res.json(await tickets()));
+api.patch('/tickets/:id',write('manage_maintenance'),async (req,res)=>{
+  const id=identifier.parse(req.params.id);
+  const input=z.object({status:z.enum(ticketStates),resolution:optional(),outcome:optional(),extra_problem:z.boolean().default(false),materials:optional(),final_notes:optional()}).parse(req.body);
+  if(input.status==='Concluído' && (!input.resolution||!input.outcome)) throw new HttpError(400,'Informe o serviço executado e o resultado.');
+  res.json(await transaction(async db=>{
+    const existing=first(await rows('SELECT status FROM maintenance_tickets WHERE id=$1 FOR UPDATE',[id],db));
+    if(['Concluído','Cancelado'].includes(existing.status)) throw new HttpError(409,'Este chamado já foi encerrado.');
+    const ticket=first(await rows(`UPDATE maintenance_tickets SET status=$2,
+      assigned_to=CASE WHEN $2 IN ('Em andamento','Concluído') THEN $3 ELSE assigned_to END,
+      started_at=CASE WHEN $2='Em andamento' THEN coalesce(started_at,now()) ELSE started_at END,
+      closed_at=CASE WHEN $2 IN ('Concluído','Cancelado') THEN now() ELSE closed_at END,
+      resolution=nullif($4,''),outcome=nullif($5,''),extra_problem=$6,materials=$7,final_notes=$8 WHERE id=$1 RETURNING *`,
+    [id,input.status,req.user.id,input.resolution,input.outcome,input.extra_problem,input.materials,input.final_notes],db));
+    await ticketEvent(db,id,req.user.id,existing.status+' → '+input.status);
+    return ticket;
+  }));
+});
+
+api.get('/work',async(req,res)=>{
+  const today=localDate();
+  const query=z.object({from:day.default(today.slice(0,8)+'01'),to:day.default(today),user_id:identifier.optional()}).parse(req.query);
+  if(query.from>query.to || Date.parse(query.to)-Date.parse(query.from)>366*86400000) throw new HttpError(400,'Selecione um período de até um ano.');
+  const [days,[active],workers,[settings]]=await Promise.all([
+    workReport(query.from,query.to,query.user_id),
+    rows('SELECT * FROM work_sessions WHERE user_id=$1 AND ended_at IS NULL',[req.user.id]),
+    rows("SELECT id,name FROM users WHERE role='admin' ORDER BY name"),
+    rows('SELECT hourly_rate,rent_percent FROM work_settings')
+  ]);
+  res.json({days,active:active||null,workers,settings,today,serverTime:new Date().toISOString()});
+});
+async function ensureWorkDay(db,user,date) {
+  await rows(`INSERT INTO work_days(user_id,work_date,rent_percent)
+    SELECT $1,$2,rent_percent FROM work_settings ON CONFLICT DO NOTHING`,[user,date],db);
+}
+api.post('/work/start',write(),async (req,res)=>{
+  const user=req.user.id;
+  const today=localDate();
+  result(res,await transaction(async db=>{
+    await ensureWorkDay(db,user,today);
+    const entry=first(await rows(`INSERT INTO work_sessions(user_id,work_date,hourly_rate)
+      SELECT $1,$2,hourly_rate FROM work_settings RETURNING *`,[user,today],db));
+    await audit(db,user,'start','work_sessions',entry.id);
+    return entry;
+  }));
+});
+api.post('/work/stop',write(),async (req,res)=>{
+  res.json(await transaction(async db=>{
+    const entry=first(await rows('UPDATE work_sessions SET ended_at=now() WHERE user_id=$1 AND ended_at IS NULL RETURNING *',[req.user.id],db),'Nenhuma sessão em andamento.');
+    await audit(db,req.user.id,'stop','work_sessions',entry.id);
+    return entry;
+  }));
+});
+const discount=z.object({user_id:identifier,work_date:day,amount:money.refine(value=>value>0,'Informe um valor positivo.'),reason:short(),notes:optional()});
+const persistDiscount=async(req,res)=>{
+  const id=req.params.id?identifier.parse(req.params.id):null;
+  const input=discount.parse(req.body);
+  res.status(id?200:201).json(await transaction(async db=>{
+    const previous=id?first(await rows('SELECT amount,reason,notes,work_date,user_id FROM work_discounts WHERE id=$1 AND deleted_at IS NULL FOR UPDATE',[id],db)):null;
+    first(await rows("SELECT id FROM users WHERE role='admin' AND id=$1",[input.user_id],db),'Zelador não encontrado.');
+    await ensureWorkDay(db,input.user_id,input.work_date);
+    const entry=await saveRecord(db,'work_discounts',{...input,...(id?{}:{created_by:req.user.id})},id);
+    await audit(db,req.user.id,id?'update':'create','work_discounts',entry.id,{previous,next:input});
+    return entry;
+  }));
+};
+api.post('/discounts',persistDiscount);
+api.patch('/discounts/:id',persistDiscount);
+api.delete('/discounts/:id',async (req,res)=>{
+  await transaction(async db=>{
+    const [entry]=await rows('UPDATE work_discounts SET deleted_at=now() WHERE id=$1 AND deleted_at IS NULL RETURNING *',[identifier.parse(req.params.id)],db);
+    if(!entry) throw new HttpError(404,'Desconto não encontrado.');
+    await audit(db,req.user.id,'archive','work_discounts',entry.id,{amount:entry.amount,reason:entry.reason});
+  });
+  res.json({ok:true});
+});
+
+api.get('/settings',async (_req,res)=>{
+  const [[contact],[pix],[work],users]=await Promise.all([rows('SELECT * FROM app_settings'),rows('SELECT * FROM pix_settings'),rows('SELECT * FROM work_settings'),
+    rows(`SELECT u.id,u.name,u.email,u.role,ARRAY(SELECT permission FROM user_permissions WHERE user_id=u.id) AS permissions
+      FROM users u WHERE u.role='owner' ORDER BY u.name`)]);
+  res.json({contact,pix,work,users});
+});
+api.put('/settings',write('manage_settings'),async(req,res)=>{
+  const input=z.object({contact:z.object({caretaker_phone:portPhone,public_phone:portPhone,public_email:email}),pix:z.object({
+    key:optional(140),key_type:optional(50),beneficiary:optional(140),bank:optional(140),instructions:optional()}),work:z.object({
+    hourly_rate:money,rent_percent:money.max(100)})}).parse(req.body);
+  await transaction(async db=>{
+    for(const [key,table] of [['contact','app_settings'],['pix','pix_settings'],['work','work_settings']]) {
+      const fields=Object.keys(input[key]);
+      await rows(`UPDATE ${table} SET ${fields.map((field,i)=>field+'=$'+(i+1)).join(',')} WHERE id`,Object.values(input[key]),db);
+    }
+    await audit(db,req.user.id,'update','settings');
+  });
+  res.json({ok:true});
+});
+api.post('/accounts',write(),async(req,res)=>{
+  const input=z.object({name:short(),email:z.email(),password:z.string()}).parse(req.body);
+  const password_hash=await hashPassword(input.password);
+  result(res,await transaction(async db=>{
+    const user=await saveRecord(db,'users',{name:input.name,email:input.email.toLowerCase(),password_hash,role:'owner',must_change_password:true});
+    await audit(db,req.user.id,'create-owner','users',user.id);
+    return {id:user.id};
+  }));
+});
+api.patch('/accounts/:id',write(),async(req,res)=>{
+  const id=identifier.parse(req.params.id);
+  const input=z.object({permissions:z.array(z.enum(['manage_settings','manage_rentals','manage_maintenance'])).max(3),password:z.string().optional()}).parse(req.body);
+  const reset=input.password?await hashPassword(input.password):null;
+  await transaction(async db=>{
+    first(await rows("SELECT id FROM users WHERE id=$1 AND role='owner' FOR UPDATE",[id],db));
+    await rows('DELETE FROM user_permissions WHERE user_id=$1',[id],db);
+    for(const permission of new Set(input.permissions)) await rows('INSERT INTO user_permissions VALUES($1,$2)',[id,permission],db);
+    if(reset) {
+      await rows('UPDATE users SET password_hash=$2,must_change_password=true WHERE id=$1',[id,reset],db);
+      await rows('DELETE FROM sessions WHERE user_id=$1',[id],db);
+    }
+    await audit(db,req.user.id,'update-owner','users',id,{permissions:input.permissions,reset:Boolean(reset)});
+  });
+  res.json({ok:true});
+});
+
+api.get('/dashboard',async(_req,res)=>{
+  const today=localDate(),from=today.slice(0,8)+'01';
+  const [properties,units,residents,rent,requests,work,activity]=await Promise.all([
+    rows(selectors.properties),rows(selectors.units),rows(selectors.residents),charges(),tickets(),
+    workReport(shiftDays(today,-365),today),
+    rows(`SELECT a.action,a.entity,a.created_at,u.name FROM activity_logs a JOIN users u ON u.id=a.actor_id ORDER BY created_at DESC LIMIT 20`)
+  ]);
+  res.json({properties,units,residents,rent,requests,work,activity,today,from});
+});
+api.use((_req,_res)=>{throw new HttpError(404,'Rota não encontrada.');});
+api.use((error,_req,res,_next)=>{
+  if(error instanceof ZodError) return res.status(400).json({error:error.issues.map(issue=>issue.path.length?issue.path.join('.')+': '+issue.message:issue.message).join(' ')});
+  if(error.code==='LIMIT_FILE_SIZE') return res.status(413).json({error:'A fotografia deve ter até 4 MB.'});
+  if(error.name==='MulterError') return res.status(400).json({error:'Envie uma fotografia por vez.'});
+  if(error instanceof HttpError) return res.status(error.status).json({error:error.message});
+  if(['23505','23P01'].includes(error.code)) return res.status(409).json({error:'Já existe um registro incompatível ou uma sessão aberta.'});
+  if(['23503','23514','22003'].includes(error.code)) return res.status(400).json({error:'Revise os dados e os vínculos do registro.'});
+  if(error.status===400||error.status===413) return res.status(error.status).json({error:'Requisição inválida ou acima do limite.'});
+  console.error('Erro interno da API',error.code||error.name);
+  res.status(503).json({error:'Serviço indisponível. Verifique a configuração do ambiente ou tente novamente.'});
+});

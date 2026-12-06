@@ -1,0 +1,197 @@
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import request from 'supertest';
+import { startDemo } from '../backend/demo.mjs';
+
+let directory, stop, app, admin, owner, resident, second, localDate, rows;
+const password='MorganaDemo2026!';
+async function login(account) {
+  const session=request.agent(app);
+  const response=await session.post('/api/login').send({email:account+'@morgana.example',password}).expect(200);
+  assert.match(response.headers['set-cookie'][0],/HttpOnly/);
+  assert.match(response.headers['set-cookie'][0],/SameSite=Lax/);
+  return session;
+}
+before(async()=>{
+  directory=await mkdtemp(join(tmpdir(),'morgana-test-'));
+  stop=await startDemo(directory,Number(process.env.TEST_DB_PORT||55439));
+  ({app}=await import('../backend/app.mjs'));
+  ({localDate}=await import('../backend/models.mjs'));
+  ({rows}=await import('../backend/db.mjs'));
+  [admin,owner,resident,second]=await Promise.all(['gestao','proprietaria','moradora','rafael'].map(login));
+});
+after(async()=>{
+  if(stop)await stop();
+  if(directory)await rm(directory,{force:true,recursive:true});
+});
+
+test('autenticação, logout, erro de credenciais, CSRF e limite persistente',async()=>{
+  await request(app).get('/api/dashboard').expect(401);
+  await request(app).post('/api/login').send({email:'gestao@morgana.example',password:'incorreta'}).expect(401);
+  await admin.post('/api/work/start').set('Origin','https://other.example').send({}).expect(403);
+  const guest=await login('gestao');
+  await guest.post('/api/logout').send({}).expect(200);
+  await guest.get('/api/dashboard').expect(401);
+  for(let i=0;i<8;i++)await request(app).post('/api/login').send({email:'nao-existe@morgana.example',password:'incorreta'}).expect(401);
+  await request(app).post('/api/login').send({email:'nao-existe@morgana.example',password:'incorreta'}).expect(429);
+});
+test('permissões da proprietária e isolamento do morador',async()=>{
+  const dash=(await owner.get('/api/dashboard').expect(200)).body;
+  assert.equal(dash.properties.length,3);
+  await owner.post('/api/properties').send({}).expect(403);
+  await owner.post('/api/work/start').send({}).expect(403);
+  const {users}= (await admin.get('/api/settings').expect(200)).body;
+  await admin.patch('/api/accounts/'+users[0].id).send({permissions:['manage_rentals']}).expect(200);
+  await owner.post('/api/properties').send({}).expect(400);
+  await admin.patch('/api/accounts/'+users[0].id).send({permissions:[]}).expect(200);
+  await resident.get('/api/settings').expect(403);
+  const a=(await resident.get('/api/resident').expect(200)).body;
+  const b=(await second.get('/api/resident').expect(200)).body;
+  assert.notEqual(a.profile.id,b.profile.id);
+  assert.ok(a.charges.every(charge=>charge.resident_id===a.profile.id&&!('notes' in charge)));
+  await resident.get('/api/tickets/'+b.tickets[0].id).expect(404);
+  await resident.get('/api/media/ticket/'+b.tickets[0].id).expect(404);
+});
+let property,unit,listing,lease;
+test('cadastro, anúncio e disponibilidade pública sem endereço privado',async()=>{
+  property=(await admin.post('/api/properties').send({
+    name:'Imóvel de teste',street:'Endereço privado',number:'123',district:'Centro',city:'Curitiba',state:'PR',notes:'Nota interna'
+  }).expect(201)).body;
+  unit=(await admin.post('/api/units').send({
+    property_id:property.id,name:'Kitnet Teste',rent:1000,fees:25,due_day:21,rooms:2,bathroom:true,kitchen:true,furnished:false,status:'Disponível'
+  }).expect(201)).body;
+  listing=(await admin.post('/api/listings').send({unit_id:unit.id,title:'Unidade de teste',description:'Descrição pública',price:null,published:true,show_district:false}).expect(201)).body;
+  const {listings}= (await request(app).get('/api/public/listings').expect(200)).body;
+  const ad=listings.find(item=>item.id===listing.id);
+  assert.equal(ad.district,'');
+  assert.equal(ad.city,'Curitiba');
+  assert.ok(!JSON.stringify(ad).includes('privado'));
+  await admin.patch('/api/listings/'+listing.id).send({unit_id:unit.id,title:'Unidade de teste',description:'Descrição pública',price:1200,published:false,show_district:true}).expect(200);
+  assert.ok(!(await request(app).get('/api/public/listings')).body.listings.some(item=>item.id===listing.id));
+  await admin.patch('/api/listings/'+listing.id).send({unit_id:unit.id,title:'Unidade de teste',description:'Descrição pública',price:1200,published:true,show_district:true}).expect(200);
+});
+test('locação impede ocupação duplicada, cobrança e pagamento concorrente',async()=>{
+  const tenant=(await admin.post('/api/residents').send({name:'Novo morador',phone:'11900000000',email:'novo@example.test'}).expect(201)).body;
+  lease=(await admin.post('/api/leases').send({unit_id:unit.id,resident_id:tenant.id,started_on:localDate(),rent:1000,due_day:21}).expect(201)).body;
+  await admin.post('/api/leases').send({unit_id:unit.id,resident_id:tenant.id,started_on:localDate(),rent:1000,due_day:21}).expect(409);
+  assert.ok(!(await request(app).get('/api/public/listings')).body.listings.some(item=>item.id===listing.id));
+  await admin.patch('/api/units/'+unit.id).send({...unit,status:'Disponível',rent:1000,fees:25}).expect(409);
+  const month=localDate().slice(0,8)+'01';
+  const charge=(await admin.post('/api/charges').send({lease_id:lease.id,month,discount:25}).expect(201)).body;
+  assert.equal(charge.base,'1000.00');
+  assert.equal(charge.fees,'25.00');
+  const path='/api/charges/'+charge.id+'/payments';
+  await admin.post(path).send({amount:150,paid_on:localDate()}).expect(201);
+  const partial=(await admin.get('/api/charges')).body.find(item=>item.id===charge.id);
+  assert.equal(partial.status,'Parcialmente pago');
+  assert.equal(partial.balance,850);
+  const payment={amount:850,paid_on:localDate()};
+  const results=await Promise.all([admin.post(path).send(payment),admin.post(path).send(payment)]);
+  assert.deepEqual(results.map(res=>res.status).sort(),[201,409]);
+  assert.equal((await admin.get('/api/charges')).body.find(item=>item.id===charge.id).status,'Pago');
+});
+test('conta temporária, alteração de senha e revogação da locação',async()=>{
+  const email='novo@example.test';
+  await admin.post('/api/residents/'+lease.resident_id+'/account').send({email,password}).expect(201);
+  const guest=request.agent(app);
+  await guest.post('/api/login').send({email,password}).expect(200);
+  await guest.get('/api/resident').expect(403);
+  await guest.post('/api/password').send({current:password,password:'NovaSenhaForte1234!'}).expect(200);
+  await guest.get('/api/resident').expect(200);
+  await admin.post('/api/leases/'+lease.id+'/end').send({ended_on:localDate()}).expect(200);
+  await guest.get('/api/resident').expect(401);
+  assert.ok((await request(app).get('/api/public/listings')).body.listings.some(item=>item.id===listing.id));
+});
+let ticket;
+test('chamado com identificação automática, WhatsApp codificado e histórico',async()=>{
+  const settings=(await admin.get('/api/settings').expect(200)).body;
+  await admin.put('/api/settings').send({...settings,contact:{...settings.contact,caretaker_phone:'+5511000000000'},work:{hourly_rate:45,rent_percent:50}}).expect(200);
+  const response=(await resident.post('/api/tickets').send({
+    category:'Hidráulica',priority:'Normal',location:'Banheiro',description:'Água com vazamento & ruído?',resident_id:'de19f604-e1f5-40ee-ab71-e78c5c905618'
+  }).expect(201)).body;
+  ticket=response.ticket;
+  assert.match(ticket.protocol,/^MK-\d{6}$/);
+  assert.equal(ticket.resident_name,'Beatriz Almeida');
+  const url=new URL(response.whatsapp);
+  assert.equal(url.hostname,'wa.me');
+  assert.equal(url.pathname,'/5511000000000');
+  assert.match(url.searchParams.get('text'),/Água com vazamento & ruído\?/);
+  await second.get('/api/tickets/'+ticket.id).expect(404);
+  await owner.patch('/api/tickets/'+ticket.id).send({status:'Concluído'}).expect(403);
+  await admin.patch('/api/tickets/'+ticket.id).send({status:'Em andamento'}).expect(200);
+  await admin.patch('/api/tickets/'+ticket.id).send({status:'Concluído'}).expect(400);
+  await admin.patch('/api/tickets/'+ticket.id).send({status:'Concluído',resolution:'Vedação trocada',outcome:'Resolvido'}).expect(200);
+  const saved=(await owner.get('/api/tickets/'+ticket.id).expect(200)).body;
+  assert.equal(saved.history.length,3);
+  assert.ok(saved.ticket.started_at && saved.ticket.closed_at);
+});
+test('fotografias privadas, validação e revogação de mídia pública',async()=>{
+  const photo=await readFile(new URL('../backend/demo-assets/vila.webp',import.meta.url));
+  const privateMedia='/api/media/ticket/'+ticket.id;
+  await admin.post(privateMedia).attach('photo',Buffer.from('<svg></svg>'),'invalid.svg').expect(415);
+  const attachment=(await admin.post(privateMedia).field('phase','Depois').attach('photo',photo,'depois.webp').expect(201)).body;
+  await owner.get(privateMedia+'/'+attachment.id).expect('Content-Type',/webp/).expect(200);
+  await second.get(privateMedia+'/'+attachment.id).expect(404);
+  await request(app).get('/api/public/photos/'+attachment.id).expect(404);
+  await admin.delete(privateMedia+'/'+attachment.id).send({}).expect(403);
+  const publicMedia='/api/media/listing/'+listing.id;
+  const item=(await admin.post(publicMedia).attach('photo',photo,'anuncio.webp').expect(201)).body;
+  await admin.patch(publicMedia+'/'+item.id).send({position:2}).expect(200);
+  await request(app).get('/api/public/photos/'+item.id).expect(200);
+  await admin.delete(publicMedia+'/'+item.id).send({}).expect(200);
+  await request(app).get('/api/public/photos/'+item.id).expect(404);
+});
+test('cronômetro persistente, taxa histórica e descontos sem duplicação',async()=>{
+  const work=(await admin.get('/api/work').expect(200)).body;
+  const worker=work.workers[0].id,today=localDate();
+  const starts=await Promise.all([admin.post('/api/work/start').send({}),admin.post('/api/work/start').send({})]);
+  assert.deepEqual(starts.map(res=>res.status).sort(),[201,409]);
+  const fresh=await login('gestao');
+  const checkpoint=(await fresh.get('/api/work').expect(200)).body.active;
+  assert.equal(checkpoint.hourly_rate,'45.00');
+  const settings=(await admin.get('/api/settings')).body;
+  await admin.put('/api/settings').send({...settings,work:{hourly_rate:60,rent_percent:30}}).expect(200);
+  await rows("UPDATE work_sessions SET started_at=now()-interval '1 hour' WHERE id=$1",[checkpoint.id]);
+  const stopped=(await fresh.post('/api/work/stop').send({}).expect(200)).body;
+  assert.equal(stopped.id,checkpoint.id);
+  assert.equal(stopped.hourly_rate,'45.00');
+  const discount=(await owner.post('/api/discounts').send({user_id:worker,work_date:today,amount:500,reason:'Adiantamento'}).expect(201)).body;
+  const report=(await admin.get('/api/work?from='+today+'&to='+today).expect(200)).body;
+  assert.equal(report.active,null);
+  assert.equal(report.days[0].rent_percent,'50.00');
+  assert.equal(report.days[0].deductions,525);
+  assert.equal(report.days[0].rent,0);
+  assert.equal(report.days[0].personal,0);
+  assert.equal(report.days[0].debt,300);
+  await owner.patch('/api/discounts/'+discount.id).send({user_id:worker,work_date:today,amount:20,reason:'Ajuste'}).expect(200);
+  await owner.delete('/api/discounts/'+discount.id).send({}).expect(200);
+  const adjusted=(await admin.get('/api/work?from='+today+'&to='+today)).body.days[0];
+  assert.equal(adjusted.deductions,25);
+  assert.equal(adjusted.rent,100);
+  assert.equal(adjusted.personal,100);
+  assert.equal((await rows("SELECT count(*)::int AS n FROM activity_logs WHERE entity_id=$1",[discount.id]))[0].n,3);
+});
+test('adaptador Netlify preserva o prefixo REST',async()=>{
+  const {handler}=await import('../backend/functions/api.mjs');
+  for(const path of ['/api/health','/.netlify/functions/api/api/health']){
+    const response=await handler({httpMethod:'GET',path,headers:{host:'morgana.example'},requestContext:{}},{});
+    assert.equal(response.statusCode,200,path);
+    assert.equal(JSON.parse(response.body).status,'ok');
+  }
+});
+test('modo de produção exige a origem cadastrada e emite cookie seguro',async()=>{
+  process.env.NODE_ENV='production';
+  process.env.APP_ORIGIN='https://morgana.example';
+  try {
+    await request(app).post('/api/login').set('Origin','https://untrusted.example').send({email:'gestao@morgana.example',password}).expect(403);
+    const response=await request(app).post('/api/login').set('Origin',process.env.APP_ORIGIN).send({email:'gestao@morgana.example',password}).expect(200);
+    assert.match(response.headers['set-cookie'][0],/^__Host-morgana=/);
+    assert.match(response.headers['set-cookie'][0],/; Secure/);
+  } finally {
+    delete process.env.NODE_ENV;
+    delete process.env.APP_ORIGIN;
+  }
+});

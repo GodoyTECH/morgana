@@ -1,0 +1,46 @@
+# Morgana Kitnets
+
+Plataforma de gestão de imóveis, locações, moradores, cobranças e manutenção. O mesmo PostgreSQL atende ao painel, ao portal do morador e à vitrine pública.
+
+## Demonstração local
+
+Requer Node.js 22.12 ou superior e npm. No Codex Cloud, use o checkout existente em `/workspace/morgana`.
+
+```bash
+npm ci
+npm run demo
+```
+
+Abra o aplicativo na porta 3000. A tela de login da demonstração oferece atalhos para Administração, Proprietária e Moradora. A vitrine fica em `/vitrine`. Imóveis, fotos, contas e valores de exemplo são carregados exclusivamente nesse modo, em um PostgreSQL local em `.morgana/`. A pasta é ignorada no Git. Use apenas dados simulados na demonstração.
+
+## Desenvolvimento com seu PostgreSQL
+
+1. Copie `.env.example` para `.env` e configure `DATABASE_URL`.
+2. Execute `npm run migrate`.
+3. Crie a conta inicial com uma senha entregue via entrada padrão. Exemplo para Bash
+
+```bash
+read -rs morgana_initial_password
+printf '%s' "$morgana_initial_password" | npm run create-user -- admin admin@exemplo.com "Administração"
+unset morgana_initial_password
+```
+
+4. Execute `npm run dev`. A senha temporária deve ser redefinida no primeiro acesso. Para recuperar a conta interna, execute a mesma operação autenticada no banco com o argumento final `--reset`.
+
+## Validação
+
+- `npm test` usa um PostgreSQL isolado e verifica permissões, registros, valores e persistência.
+- `npm run build` valida os tipos e gera `dist/`.
+- `MORGANA_BROWSER=/usr/bin/chromium npm run test:browser` executa os fluxos de navegação contra a demonstração em execução. O navegador embutido do Playwright pode ser instalado com `npx playwright install chromium`.
+- Os testes de navegador usam dados da demonstração e podem registrar uma sessão de trabalho curta.
+
+## Operação e implantação
+
+- [Módulos e fluxos](docs/MODULOS.md)
+- [Arquitetura](ARCHITECTURE.md)
+- [Banco e regras](DATABASE.md)
+- [Deploy no Netlify](DEPLOY_NETLIFY.md)
+- [Configuração do Neon](NEON_SETUP.md)
+- [Armazenamento de fotos](STORAGE_SETUP.md)
+- [Segurança e privacidade](SECURITY.md)
+- [Continuidade no Codex](MIGRATION_CODEX.md)
