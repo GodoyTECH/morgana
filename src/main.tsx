@@ -35,6 +35,7 @@ function Login({demo,onLogin,go}:{demo:boolean;onLogin:()=>void;go:(path:string)
     <section className="login-panel"><div className="login-card"><div className="login-mobile-brand"><Brand/></div><h2>Entre na sua conta</h2><p>Acesse a plataforma da Morgana Kitnets.</p>
       <Form fields={[{key:'email',type:'email',label:'E-mail',required:true,wide:true},{key:'password',type:'password',label:'Senha',required:true,wide:true}]} button="Entrar" onSave={async values=>{await api('/login','POST',values);go('/');onLogin();}}/>
       {demo&&<div className="demo-login"><p>Ambiente demonstrativo</p><div>{demoAccounts.map(([account,label])=><button key={account} className="btn secondary" disabled={busy} onClick={()=>demoLogin(account)}>{label} <ArrowRight size={14}/></button>)}</div><ErrorNotice message={error}/></div>}
+      {!demo&&<div className="demo-login"><a className="btn secondary" href="/demo">Entrar na demonstração <ArrowRight size={16}/></a></div>}
       <a className="login-privacy" href="/privacidade">Política de privacidade</a>
     </div></section>
   </main>;
@@ -109,5 +110,10 @@ function App(){
     {account&&<Modal title="Minha conta" onClose={()=>setAccount(false)}><p><strong>{user.name}</strong><br/><span className="muted">{user.email} · {roleLabel[user.role]}</span></p><ChangePassword onDone={()=>setAccount(false)}/><ErrorNotice message={error}/><button className="btn secondary" onClick={logout}><LogOut size={17}/> Sair da conta</button></Modal>}
   </div>;
 }
-createRoot(document.getElementById('root')!).render(<App/>);
+function PublicDemo() {
+  return <div className="catalog"><header className="public-header"><Brand/><a className="btn secondary" href="/">Voltar ao login</a></header>
+    <main className="content"><p className="notice">Demonstração · dados fictícios para consulta</p><Dashboard demo/></main>
+  </div>;
+}
+createRoot(document.getElementById('root')!).render(window.location.pathname.replace(/\/$/,'')==='/demo'?<PublicDemo/>:<App/>);
 if(import.meta.env.PROD&&'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(()=>undefined);

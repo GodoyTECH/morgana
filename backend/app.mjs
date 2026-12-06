@@ -6,6 +6,7 @@ import { rows, transaction } from './db.mjs';
 import { HttpError, identifier, authenticate, readSession, closeSession, signedIn, staff, write, hashPassword, canWrite, protectOrigin } from './security.mjs';
 import { schemas, selectors, saveRecord, first, audit, localDate, shiftDays, cents, charges, activeResident, tickets, publicListings, workReport, day, dueDay, short, optional, money, phone, email, categories, ticketStates } from './models.mjs';
 import { media, readPublicPhoto } from './media.mjs';
+import { publicDemo } from './public-demo.mjs';
 
 export const app = express();
 app.disable('x-powered-by');
@@ -19,6 +20,7 @@ const result=(res,data)=>res.status(201).json(data);
 const portPhone=phone.or(z.literal(''));
 const workDateSql="(now() AT TIME ZONE 'America/Sao_Paulo')::date";
 
+api.get('/demo', (_req,res) => res.json(publicDemo()));
 api.get('/health',async (_req,res) => { await rows('SELECT 1 FROM app_settings'); res.json({status:'ok'}); });
 api.get('/public/listings',async (_req,res) => {
   const [listings,[contact]] = await Promise.all([publicListings(),rows('SELECT public_phone,public_email FROM app_settings')]);

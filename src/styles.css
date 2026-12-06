@@ -19,3 +19,6 @@ input:not([type=checkbox]),select,textarea{min-height:39px;border:1px solid #e2d
 .search input,.month-input input,.select-wrap select{background:transparent;border:0}
 .filter-icon:first-child select,.month-nav strong{text-transform:none}
 .filter-icon:first-child select::first-letter,.month-nav strong::first-letter{text-transform:uppercase}
+.alert-list .alert-entry{display:flex;align-items:center;gap:9px;padding:10px 0;border-top:1px solid #f0eee8;font-size:12px}
+div.metric:hover{transform:none;border-color:#eae7df}
+div.table-link:hover b{text-decoration:none}

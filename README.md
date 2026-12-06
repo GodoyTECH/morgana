@@ -44,3 +44,7 @@ unset morgana_initial_password
 - [Armazenamento de fotos](STORAGE_SETUP.md)
 - [Segurança e privacidade](SECURITY.md)
 - [Continuidade no Codex](MIGRATION_CODEX.md)
+
+## Demonstração pública sem banco
+
+A rota `/demo` mostra o painel em modo de consulta e carrega os dados fictícios em uma única requisição `GET /api/demo`. Essa rota funciona em um deploy no Netlify sem configurar o PostgreSQL, sem cadastro e sem senha.
