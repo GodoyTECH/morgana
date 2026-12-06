@@ -62,7 +62,7 @@ function App(){
   }
   const path=decodeURI(location.split('?')[0]);
   const user=session.data?.user;
-  if(path==='/vitrine')return <PublicCatalog go={go}/>;
+  if(path==='/vitrine')return <PublicCatalog go={go} listingId={new URLSearchParams(location.split('?')[1]).get('unidade')||''}/>;
   if(path==='/privacidade')return <Privacy/>;
   if(!session.data)return <div className="bootstrap"><Brand/>{session.error?<ErrorNotice message={session.error}/>:<Loading/>}</div>;
   if(!user)return <Login demo={session.data.demo} onLogin={session.reload} go={go}/>;

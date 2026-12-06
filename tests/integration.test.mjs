@@ -92,6 +92,15 @@ test('locação impede ocupação duplicada, cobrança e pagamento concorrente',
   const results=await Promise.all([admin.post(path).send(payment),admin.post(path).send(payment)]);
   assert.deepEqual(results.map(res=>res.status).sort(),[201,409]);
   assert.equal((await admin.get('/api/charges')).body.find(item=>item.id===charge.id).status,'Pago');
+  const correction={base:1000,fees:25,discount:26,due_on:localDate(),notes:'Ajuste de vencimento'};
+  await owner.patch('/api/charges/'+charge.id).send(correction).expect(403);
+  await admin.patch('/api/charges/'+charge.id).send(correction).expect(409);
+  await admin.patch('/api/charges/'+charge.id).send({...correction,discount:0}).expect(200);
+  const reportPath='/api/reports/finance?from='+localDate()+'&to='+localDate();
+  await resident.get(reportPath).expect(403);
+  const {due,payments}=(await owner.get(reportPath).expect(200)).body;
+  assert.equal(due.find(row=>row.id===charge.id).balance,25);
+  assert.equal(payments.filter(row=>row.resident_name===tenant.name).reduce((sum,row)=>sum+Number(row.amount),0),1000);
 });
 test('conta temporária, alteração de senha e revogação da locação',async()=>{
   const email='novo@example.test';
@@ -127,6 +136,12 @@ test('chamado com identificação automática, WhatsApp codificado e histórico'
   const saved=(await owner.get('/api/tickets/'+ticket.id).expect(200)).body;
   assert.equal(saved.history.length,3);
   assert.ok(saved.ticket.started_at && saved.ticket.closed_at);
+  const property=(await admin.get('/api/properties').expect(200)).body.find(row=>row.id===ticket.property_id);
+  await admin.patch('/api/properties/'+property.id).send({...property,street:'Endereço atualizado',name:'Imóvel renomeado'}).expect(200);
+  const historical=(await owner.get('/api/tickets/'+ticket.id).expect(200)).body.ticket;
+  assert.equal(historical.address,ticket.address);
+  assert.equal(historical.property_name,ticket.property_name);
+  await admin.patch('/api/properties/'+property.id).send(property).expect(200);
 });
 test('fotografias privadas, validação e revogação de mídia pública',async()=>{
   const photo=await readFile(new URL('../backend/demo-assets/vila.webp',import.meta.url));
@@ -193,5 +208,55 @@ test('modo de produção exige a origem cadastrada e emite cookie seguro',async(
   } finally {
     delete process.env.NODE_ENV;
     delete process.env.APP_ORIGIN;
+  }
+});
+
+test('Function publicada protege a sessão por padrão e separa a demonstração',async()=>{
+  const {handler}=await import('../backend/functions/api.mjs');
+  const body=JSON.stringify({email:'gestao@morgana.example',password});
+  const loginEvent={httpMethod:'POST',path:'/.netlify/functions/api/api/login',body,headers:{
+    host:'morgana.example',origin:'https://morgana.example','content-type':'application/json'
+  },requestContext:{}};
+  const beforeOrigin=process.env.APP_ORIGIN;
+  try{
+    delete process.env.APP_ORIGIN;
+    assert.equal((await handler(loginEvent,{})).statusCode,403);
+    const demo=await handler({httpMethod:'GET',path:'/.netlify/functions/api/api/demo',headers:{host:'morgana.example'},requestContext:{}},{});
+    assert.equal(demo.statusCode,200);
+    assert.equal(JSON.parse(demo.body).units.length,12);
+    process.env.APP_ORIGIN='https://morgana.example';
+    const result=await handler(loginEvent,{});
+    assert.equal(result.statusCode,200);
+    const session=result.multiValueHeaders?.['set-cookie']?.[0]||result.cookies?.[0]||result.headers?.['set-cookie'];
+    assert.match(session,/^__Host-morgana=/);
+    assert.match(session,/; Secure/);
+  }finally{
+    if(beforeOrigin===undefined)delete process.env.APP_ORIGIN;
+    else process.env.APP_ORIGIN=beforeOrigin;
+  }
+});
+
+test('Function entrega bytes intactos em fotografias públicas',async t=>{
+  const {handler}=await import('../backend/functions/api.mjs');
+  const listing=(await request(app).get('/api/public/listings').expect(200)).body.listings.find(item=>item.photos.length);
+  const photo=await readFile(new URL('../backend/demo-assets/vila.webp',import.meta.url));
+  const keys={SUPABASE_URL:'https://storage.example.test',SUPABASE_BUCKET:'morgana-photos',SUPABASE_SERVICE_ROLE_KEY:'test-key'};
+  const previous=Object.fromEntries(Object.keys(keys).map(key=>[key,process.env[key]]));
+  Object.assign(process.env,keys);
+  t.mock.method(globalThis,'fetch',async (url,options)=>{
+    assert.match(String(url),/^https:\/\/storage\.example\.test\/storage\/v1\/object\/authenticated\/morgana-photos\//);
+    assert.equal(options.method,'GET');
+    return new Response(photo);
+  });
+  try{
+    const response=await handler({httpMethod:'GET',path:'/.netlify/functions/api'+listing.photos[0],headers:{host:'morgana.example'},requestContext:{}},{});
+    assert.equal(response.statusCode,200);
+    assert.equal(response.isBase64Encoded,true);
+    assert.deepEqual(Buffer.from(response.body,'base64'),photo);
+  }finally{
+    for(const [key,value] of Object.entries(previous)){
+      if(value===undefined)delete process.env[key];
+      else process.env[key]=value;
+    }
   }
 });

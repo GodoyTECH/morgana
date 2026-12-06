@@ -3,10 +3,12 @@ import { ArrowRight, Bath, Building2, ChevronLeft, ChevronRight, DoorOpen, MapPi
 import { brl, wa } from './services';
 import { Badge, Brand, Empty, ErrorNotice, Loading, Modal, Select, type RecordData, useData } from './ui';
 
-export function PublicCatalog({go}:{go:(path:string)=>void}) {
+export function PublicCatalog({go,listingId}:{go:(path:string)=>void;listingId:string}) {
   const source=useData<RecordData>('/public/listings');
-  const [query,setQuery]=useState(''),[city,setCity]=useState(''),[budget,setBudget]=useState(''),[detail,setDetail]=useState<RecordData|null>(null),[photo,setPhoto]=useState(0);
+  const [query,setQuery]=useState(''),[city,setCity]=useState(''),[budget,setBudget]=useState(''),[photo,setPhoto]=useState(0);
   const listings:RecordData[]=source.data?.listings||[];
+  const detail=listings.find(item=>item.id===listingId);
+  const unavailable=Boolean(listingId&&source.data&&!detail);
   const cities=Array.from(new Set(listings.map(item=>item.city as string)));
   const filtered=listings.filter(item=>(!city||city===item.city)&&(!budget||Number(item.rent)<=Number(budget))&&[item.title,item.district,item.city,item.features].join(' ').toLowerCase().includes(query.toLowerCase().trim()));
   const contact=source.data?.contact||{};
@@ -19,17 +21,17 @@ export function PublicCatalog({go}:{go:(path:string)=>void}) {
           <Select label="Cidade" value={city} onChange={setCity} options={[{value:'',label:'Todas as cidades'},...cities.map(value=>({value,label:value}))]}/>
           <Select label="Faixa de preço" value={budget} onChange={setBudget} options={[{value:'',label:'Qualquer valor'},{value:'1300',label:'Até R$ 1.300'},{value:'1600',label:'Até R$ 1.600'},{value:'2000',label:'Até R$ 2.000'}]}/>
         </div>
-        <ErrorNotice message={source.error}/>{!source.data&&!source.error?<Loading/>:filtered.length?<div className="property-grid public-results">{filtered.map(item=><article key={item.id} className="card property-card">
+        <ErrorNotice message={source.error||(unavailable?'Este anúncio não está disponível. Consulte as opções abaixo.':'')}/>{!source.data&&!source.error?<Loading/>:filtered.length?<div className="property-grid public-results">{filtered.map(item=><article key={item.id} className="card property-card">
           {item.photos[0]?<img src={item.photos[0]} loading="lazy" alt={item.title}/>:<div className="property-placeholder"><Building2 size={40}/></div>}
           <div><Badge value="Disponível"/><h3>{item.title}</h3><p className="location"><MapPin size={15}/> {[item.district,item.city,item.state].filter(Boolean).join(' · ')}</p><div className="features-line"><span><DoorOpen size={16}/> {item.rooms} {item.rooms===1?'cômodo':'cômodos'}</span>{item.bathroom&&<span><Bath size={16}/> Banheiro privativo</span>}</div>
-            <footer><strong>{brl(item.rent)} <small>/ mês</small></strong><button className="btn secondary" onClick={()=>{setDetail(item);setPhoto(0);}}>Ver detalhes <ArrowRight size={15}/></button></footer></div>
+            <footer><strong>{brl(item.rent)} <small>/ mês</small></strong><button className="btn secondary" onClick={()=>{setPhoto(0);go('/vitrine?unidade='+encodeURIComponent(item.id));}}>Ver detalhes <ArrowRight size={15}/></button></footer></div>
         </article>)}</div>:!source.error&&<div className="card"><Empty title="Nenhuma kitnet disponível" description="Experimente ajustar os filtros ou volte para conferir novas unidades."/></div>}
       </section>
     </main>
     <footer className="public-footer"><Brand/>{contact.public_email&&<a href={'mailto:'+contact.public_email}>{contact.public_email}</a>}{contactLink&&<a className="btn secondary" href={contactLink} target="_blank" rel="noreferrer"><MessageCircle size={18}/> WhatsApp</a>}<a href="/privacidade">Privacidade</a>{source.data?.demo&&<span>Vitrine demonstrativa</span>}</footer>
-    {detail&&<Modal title={detail.title} onClose={()=>setDetail(null)}>
+    {detail&&<Modal title={detail.title} onClose={()=>{setPhoto(0);go('/vitrine');}}>
       {detail.photos.length>0&&<div className="public-gallery"><img src={detail.photos[photo]} alt={detail.title+' · foto '+(photo+1)}/>{detail.photos.length>1&&<div><button className="icon-btn" aria-label="Foto anterior" onClick={()=>setPhoto((photo+detail.photos.length-1)%detail.photos.length)}><ChevronLeft size={20}/></button><span>{photo+1} de {detail.photos.length}</span><button className="icon-btn" aria-label="Próxima foto" onClick={()=>setPhoto((photo+1)%detail.photos.length)}><ChevronRight size={20}/></button></div>}</div>}
-      <p className="location"><MapPin size={17}/> {[detail.district,detail.city,detail.state].filter(Boolean).join(' · ')}</p><p>{detail.description}</p><p>{detail.features}</p><div className="public-detail-price"><strong>{brl(detail.rent)}</strong> / mês</div>
+      <p className="location"><MapPin size={17}/> {[detail.district,detail.city,detail.state].filter(Boolean).join(' · ')}</p><p>{detail.description}</p><p>{detail.features}</p><div className="features-line">{detail.kitchen&&<span>Cozinha privativa</span>}{detail.furnished&&<span>Mobiliada</span>}</div><div className="public-detail-price"><strong>{brl(detail.rent)}</strong> / mês</div>
       {contactLink?<a className="btn primary" href={wa(contact.public_phone,'Olá! Gostaria de consultar a disponibilidade de '+detail.title+'.')} target="_blank" rel="noreferrer"><MessageCircle size={18}/> Consultar pelo WhatsApp</a>:contact.public_email?<a className="btn primary" href={'mailto:'+contact.public_email+'?subject='+encodeURIComponent(detail.title)}>Consultar por e-mail</a>:<p className="muted">O contato da vitrine ainda não foi cadastrado.</p>}
     </Modal>}
   </div>;

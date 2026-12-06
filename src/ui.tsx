@@ -36,7 +36,7 @@ export function Badge({value}:{value:string}) {
   return <span className={'badge '+tone}><i/>{value}</span>;
 }
 export function Select({label,value,onChange,options}:{label:string;value:string;onChange:(value:string)=>void;options:{label:string;value:string}[]}) {
-  return <label className="select-wrap"><span className="sr-only">{label}</span><select value={value} onChange={event=>onChange(event.target.value)}>{options.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select><ChevronDown size={15}/></label>;
+  return <label className="select-wrap"><span className="sr-only">{label}</span><select aria-label={label} value={value} onChange={event=>onChange(event.target.value)}>{options.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select><ChevronDown size={15}/></label>;
 }
 export function Modal({title,children,onClose}:{title:string;children:ReactNode;onClose:()=>void}) {
   const dialog=useRef<HTMLDialogElement>(null);
@@ -48,7 +48,8 @@ export const options=(list:string[])=>list.map(value=>({value,label:value}));
 export function readForm(form: HTMLFormElement, fields: Field[]) {
   const data=new FormData(form);
   return Object.fromEntries(fields.map(field=>{
-    const raw=String(data.get(field.key)??'').trim();
+    const entered=String(data.get(field.key)??'');
+    const raw=field.type==='password'?entered:entered.trim();
     const value=field.type==='checkbox'?data.has(field.key):
       field.type==='number'?(raw===''?undefined:Number(raw)):
       field.type==='month'?(raw?raw+'-01':''):raw;

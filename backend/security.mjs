@@ -10,17 +10,17 @@ export const password = z.string().min(12, 'Use pelo menos 12 caracteres na senh
 export const identifier = z.uuid();
 export const hash = value => createHash('sha256').update(value).digest('hex');
 export const hashPassword = value => bcrypt.hash(password.parse(value), 12);
-const secure = () => process.env.NODE_ENV === 'production';
-const cookieName = () => secure() ? '__Host-morgana' : 'morgana';
-const cookieOptions = () => ({ httpOnly: true, secure: secure(), sameSite: 'lax', path: '/' });
+export const isProduction = req => req.morganaHosted === true || process.env.NODE_ENV === 'production';
+const cookieName = req => isProduction(req) ? '__Host-morgana' : 'morgana';
+const cookieOptions = req => ({ httpOnly: true, secure: isProduction(req), sameSite: 'lax', path: '/' });
 
-export async function openSession(res, userId) {
+export async function openSession(req, res, userId) {
   const token = randomBytes(32).toString('hex');
   await rows("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '12 hours')", [hash(token), userId]);
-  res.cookie(cookieName(), token, { ...cookieOptions(), maxAge: 43200000 });
+  res.cookie(cookieName(req), token, { ...cookieOptions(req), maxAge: 43200000 });
 }
 export async function readSession(req, _res, next) {
-  const cookie = req.headers.cookie?.split(';').map(item => item.trim()).find(item => item.startsWith(cookieName() + '='));
+  const cookie = req.headers.cookie?.split(';').map(item => item.trim()).find(item => item.startsWith(cookieName(req) + '='));
   const token = cookie?.split('=')[1];
   if (token && /^[0-9a-f]{64}$/.test(token)) {
     req.sessionHash = hash(token);
@@ -37,13 +37,13 @@ export async function readSession(req, _res, next) {
 }
 export async function closeSession(req, res) {
   if (req.sessionHash) await rows('DELETE FROM sessions WHERE token_hash=$1', [req.sessionHash]);
-  res.clearCookie(cookieName(), cookieOptions());
+  res.clearCookie(cookieName(req), cookieOptions(req));
 }
 export function protectOrigin(req, _res, next) {
   if (['GET','HEAD','OPTIONS'].includes(req.method)) return next();
   const origin = req.get('origin');
   const configured = process.env.APP_ORIGIN;
-  if (req.get('sec-fetch-site') === 'cross-site' || (secure() && !configured) ||
+  if (req.get('sec-fetch-site') === 'cross-site' || (isProduction(req) && !configured) ||
     (origin && origin !== (configured || `${req.protocol}://${req.get('host')}`))) {
     throw new HttpError(403, 'Origem da solicitação não autorizada.');
   }
@@ -68,7 +68,7 @@ export const write = permission => (req, _res, next) => {
 };
 const dummyHash = bcrypt.hashSync('morgana-invalid-account-password-check', 12);
 export async function authenticate(req, res) {
-  const body = z.object({email: z.email().max(254), password: z.string().max(72)}).parse(req.body);
+  const body = z.object({email: z.email().max(254), password: z.string().refine(value=>Buffer.byteLength(value)<=72)}).parse(req.body);
   const email = body.email.toLowerCase();
   const limits = await rows(`INSERT INTO login_limits(scope,attempts,expires_at)
     SELECT scope, 1, now()+interval '15 minutes' FROM unnest($1::text[]) AS scope
@@ -83,7 +83,7 @@ export async function authenticate(req, res) {
     WHERE r.user_id=u.id AND r.active AND l.ended_on IS NULL AND l.started_on <= (now() AT TIME ZONE 'America/Sao_Paulo')::date))`, [email]);
   const valid = await bcrypt.compare(body.password, user?.password_hash || dummyHash);
   if (!user || !valid) throw new HttpError(401, 'E-mail ou senha inválidos.');
-  await openSession(res, user.id);
+  await openSession(req, res, user.id);
   await rows('DELETE FROM login_limits WHERE scope=$1', [hash('email:' + email)]);
   res.json({ ok: true });
 }

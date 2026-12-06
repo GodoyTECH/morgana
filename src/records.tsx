@@ -12,6 +12,13 @@ const check=(key:string,label:string):Field=>({key,label,type:'checkbox'});
 const byName=(list:RecordData[],format=(item:RecordData)=>item.name)=>list.map(item=>({value:item.id,label:format(item)}));
 const selectField=(key:string,label:string,items:{label:string;value:string}[]):Field=>({key,label,type:'select',options:items,required:true});
 const due:Field={key:'due_day',label:'Dia do vencimento',type:'number',min:1,max:31,required:true};
+const chargeFields=(required:boolean):Field[]=>[
+  moneyField('base',required?'Valor base (R$)':'Valor base (opcional)',required),
+  moneyField('fees',required?'Taxas (R$)':'Taxas (opcional)',required),
+  moneyField('discount','Descontos (R$)'),
+  {key:'due_on',label:required?'Vencimento':'Vencimento (opcional)',type:'date',required},
+  textarea('notes','Observações')
+];
 const temporary:Field={key:'password',label:'Senha temporária (mín. 12 caracteres)',type:'password',required:true};
 
 export function MediaGallery({kind,id,editable,phase,resident=false}:{kind:string;id:string;editable:boolean;phase?:string;resident?:boolean}) {
@@ -22,14 +29,36 @@ export function MediaGallery({kind,id,editable,phase,resident=false}:{kind:strin
     setBusy(true);setMessage('');setFailure('');
     try{await task();setMessage(message);reload();}catch(e){setFailure((e as Error).message);}finally{setBusy(false);}
   }
+  async function uploadPhotos(form:HTMLFormElement) {
+    const data=new FormData(form);
+    const files=data.getAll('photo').filter((file):file is File=>file instanceof File&&file.size>0);
+    if(!files.length)return;
+    setBusy(true);setMessage('');setFailure('');
+    let uploaded=0;
+    const errors:string[]=[];
+    try {
+      for (const file of files) {
+        const payload=new FormData();
+        payload.append('photo',file);
+        const step=data.get('phase');
+        if(step)payload.append('phase',step);
+        try{await api(path,'POST',payload);uploaded++;}
+        catch(error){errors.push(file.name+': '+(error as Error).message);}
+      }
+      if(uploaded){setMessage(uploaded===1?'1 fotografia adicionada.':uploaded+' fotografias adicionadas.');reload();}
+      if(errors.length)setFailure(errors.join(' '));
+      const input=form.elements.namedItem('photo') as HTMLInputElement;
+      input.value='';
+    } finally {setBusy(false);}
+  }
   return <section className="media-gallery"><h3><Camera size={17}/> Fotografias</h3><ErrorNotice message={error||failure}/><Success message={message}/>
     {data?.length?<div className="photo-grid">{data.map(photo=><div key={photo.id}><a href={'/api'+path+'/'+photo.id} target="_blank" rel="noreferrer"><img src={'/api'+path+'/'+photo.id} alt={photo.phase||'Fotografia cadastrada'}/></a>{photo.phase&&<small>{photo.phase}</small>}
       {editable&&!resident&&<div className="photo-controls"><label>Ordem <input aria-label="Ordem da foto" type="number" min={0} max={1000} defaultValue={photo.position} disabled={busy} onBlur={event=>{const position=Number(event.target.value);if(position!==photo.position)void action(()=>api(path+'/'+photo.id,'PATCH',{position}),'Ordem atualizada.');}}/></label>
         {kind!=='ticket'&&<button className="icon-btn" title="Excluir fotografia" aria-label="Excluir fotografia" disabled={busy} onClick={()=>{if(window.confirm('Excluir esta fotografia?'))void action(()=>api(path+'/'+photo.id,'DELETE'),'Fotografia excluída.');}}><Trash2 size={16}/></button>}</div>}</div>)}</div>:data&&<p className="muted">Nenhuma fotografia anexada.</p>}
-    {editable&&<form className="photo-upload" onSubmit={event=>{event.preventDefault();const form=event.currentTarget;const payload=new FormData(form);void action(async()=>{await api(path,'POST',payload);form.reset();},'Fotografia adicionada.');}}>
+    {editable&&<form className="photo-upload" onSubmit={event=>{event.preventDefault();void uploadPhotos(event.currentTarget);}}>
       {kind==='ticket'&&!resident&&<select name="phase" aria-label="Etapa da fotografia" defaultValue={phase||'Antes'}><option>Antes</option><option>Depois</option><option>Solicitação</option></select>}
       {kind==='ticket'&&resident&&<input type="hidden" name="phase" value="Solicitação"/>}
-      <input type="file" name="photo" aria-label="Selecionar fotografia" required accept="image/jpeg,image/png,image/webp"/><button className="btn secondary" disabled={busy}><ImagePlus size={16}/> {busy?'Enviando…':'Anexar'}</button>
+      <input type="file" name="photo" aria-label="Selecionar fotografias" required multiple disabled={busy} accept="image/jpeg,image/png,image/webp"/><button className="btn secondary" disabled={busy}><ImagePlus size={16}/> {busy?'Enviando…':'Anexar'}</button>
     </form>}
   </section>;
 }
@@ -113,7 +142,7 @@ export function Rentals({user}:{user:User}) {
   const [property,setProperty]=useState(''),[unit,setUnit]=useState(''),[status,setStatus]=useState(''),[month,setMonth]=useState(dayKey().slice(0,7)),[search,setSearch]=useState(''),[edit,setEdit]=useState(false),[payment,setPayment]=useState<RecordData|null>(null),[message,setMessage]=useState('');
   const editable=can(user,rentalPermission);
   const rows=(source.data||[]).filter(x=>(!status||x.status===status)&&(!property||x.property_id===property)&&(!unit||x.unit_id===unit)&&(!month||x.month.startsWith(month))&&x.resident_name.toLowerCase().includes(search.toLowerCase()));
-  const fields:Field[]=[selectField('lease_id','Locação',byName(leases.data||[],row=>row.resident_name+' · '+row.unit_name)),{key:'month',label:'Competência',type:'month',required:true},moneyField('base','Valor base (opcional)',false),moneyField('fees','Taxas (opcional)',false),moneyField('discount','Descontos (R$)'),{key:'due_on',label:'Vencimento (opcional)',type:'date'},textarea('notes','Observações')];
+  const fields:Field[]=[selectField('lease_id','Locação',byName(leases.data||[],row=>row.resident_name+' · '+row.unit_name)),{key:'month',label:'Competência',type:'month',required:true},...chargeFields(false)];
   return <><PageTitle title="Aluguéis" description="Acompanhe vencimentos, saldos e pagamentos confirmados." actions={editable&&<button className="btn primary" onClick={()=>setEdit(true)}><Plus size={17}/> Nova cobrança</button>}/>
     <div className="simple-metrics"><div className="card"><span>Previsto</span><strong>{brl(rows.reduce((sum,row)=>sum+Number(row.total),0))}</strong></div><div className="card"><span>Recebido</span><strong>{brl(rows.reduce((sum,row)=>sum+Number(row.paid),0))}</strong></div><div className="card"><span>Saldo a receber</span><strong>{brl(rows.reduce((sum,row)=>sum+Number(row.balance),0))}</strong></div></div>
     <Success message={message}/><ErrorNotice message={source.error}/>
@@ -125,13 +154,16 @@ export function Rentals({user}:{user:User}) {
     </div>
     {source.data?<section className="card content-card"><DataTable items={rows} columns={[{label:'Morador',render:x=><span className="table-stack"><b>{x.resident_name}</b><small>{x.property_name} · {x.unit_name}</small></span>},{label:'Vencimento',render:x=>dateLabel(x.due_on)},{label:'Total',render:x=>brl(x.total)},{label:'Saldo',render:x=>brl(x.balance)},{label:'Situação',render:x=><Badge value={x.status}/>}]} actions={row=><button className="btn small secondary" onClick={()=>setPayment(row)}>{editable&&row.balance>0?'Registrar pagamento':'Detalhes'}</button>}/></section>:!source.error&&<Loading/>}
     {edit&&<Modal title="Nova cobrança" onClose={()=>setEdit(false)}><Form fields={fields} initial={{month:month||dayKey(),discount:0}} onSave={async value=>{if(!value.due_on)delete value.due_on;await api('/charges','POST',value);setEdit(false);source.reload();setMessage('Cobrança criada.');}}/></Modal>}
-    {payment&&<PaymentDialog row={payment} editable={editable} onClose={()=>setPayment(null)} saved={()=>{source.reload();setPayment(null);setMessage('Pagamento registrado.');}}/>}
+    {payment&&<PaymentDialog row={payment} editable={editable} onClose={()=>setPayment(null)} saved={message=>{source.reload();setPayment(null);setMessage(message);}}/>}
   </>;
 }
-function PaymentDialog({row,editable,onClose,saved}:{row:RecordData;editable:boolean;onClose:()=>void;saved:()=>void}) {
+function PaymentDialog({row,editable,onClose,saved}:{row:RecordData;editable:boolean;onClose:()=>void;saved:(message:string)=>void}) {
+  const [correcting,setCorrecting]=useState(false);
   const history=useData<RecordData[]>('/charges/'+row.id+'/payments');
   return <Modal title={row.resident_name} onClose={onClose}><dl className="detail-list"><div><dt>Valor base</dt><dd>{brl(row.base)}</dd></div><div><dt>Taxas</dt><dd>{brl(row.fees)}</dd></div><div><dt>Descontos</dt><dd>{brl(row.discount)}</dd></div><div><dt>Saldo</dt><dd>{brl(row.balance)}</dd></div></dl>
     <h3>Pagamentos confirmados</h3><ErrorNotice message={history.error}/>{history.data?.length?<ul className="plain-list">{history.data.map(item=><li key={item.id}>{dateLabel(item.paid_on)} · {brl(item.amount)} · {item.recorded_by}</li>)}</ul>:<p className="muted">Nenhum pagamento registrado.</p>}
-    {editable&&row.balance>0&&<Form button="Confirmar pagamento" fields={[moneyField('amount','Valor recebido (R$)'),{key:'paid_on',label:'Data do pagamento',type:'date',required:true},textarea('notes','Observações')]} initial={{amount:row.balance,paid_on:dayKey()}} onSave={async value=>{await api('/charges/'+row.id+'/payments','POST',value);saved();}}/>}
+    {editable&&<div className="toolbar"><button className="btn secondary" onClick={()=>setCorrecting(!correcting)}>{correcting?'Cancelar alteração':'Editar cobrança'}</button></div>}
+    {correcting&&<Form fields={chargeFields(true)} initial={row} button="Salvar cobrança" onSave={async value=>{await api('/charges/'+row.id,'PATCH',value);saved('Cobrança atualizada.');}}/>}
+    {editable&&!correcting&&row.balance>0&&<Form button="Confirmar pagamento" fields={[moneyField('amount','Valor recebido (R$)'),{key:'paid_on',label:'Data do pagamento',type:'date',required:true},textarea('notes','Observações')]} initial={{amount:row.balance,paid_on:dayKey()}} onSave={async value=>{await api('/charges/'+row.id+'/payments','POST',value);saved('Pagamento registrado.');}}/>}
   </Modal>;
 }

@@ -132,3 +132,13 @@ CREATE TABLE activity_logs (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), actor_id uuid NOT NULL REFERENCES users(id), action text NOT NULL,
  entity text NOT NULL, entity_id uuid, detail jsonb NOT NULL DEFAULT '{}', created_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- Estrutura adicionada pela migração 002_ticket_context.sql.
+ALTER TABLE maintenance_tickets
+  ADD COLUMN reported_resident_name text,
+  ADD COLUMN reported_phone text,
+  ADD COLUMN reported_property_name text,
+  ADD COLUMN reported_unit_name text,
+  ADD COLUMN reported_address text;
+
+CREATE INDEX rental_payments_paid_on_idx ON rental_payments(paid_on);

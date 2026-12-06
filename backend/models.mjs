@@ -51,7 +51,7 @@ export function chargeStatus(charge, today = localDate()) {
   if (charge.due_on <= shiftDays(today, 5)) return 'Próximo do vencimento';
   return 'Pendente';
 }
-export async function charges(residentId = null, unitId = null) {
+export async function charges(residentId = null, unitId = null, dueRange = {}) {
   const result = await rows(`SELECT c.id,c.lease_id,c.month::text,c.base,c.fees,c.discount,c.notes,c.due_on::text,
     (c.base+c.fees-c.discount)::text AS total, r.id AS resident_id,r.name AS resident_name,
     u.name AS unit_name,u.id AS unit_id,p.name AS property_name,p.id AS property_id,
@@ -59,7 +59,9 @@ export async function charges(residentId = null, unitId = null) {
     FROM rental_charges c JOIN leases l ON l.id=c.lease_id JOIN residents r ON r.id=l.resident_id
     JOIN units u ON u.id=l.unit_id JOIN properties p ON p.id=u.property_id
     LEFT JOIN rental_payments pay ON pay.charge_id=c.id
-    WHERE ($1::uuid IS NULL OR r.id=$1) AND ($2::uuid IS NULL OR u.id=$2) GROUP BY c.id,r.id,u.id,p.id ORDER BY c.due_on DESC,r.name`, [residentId,unitId]);
+    WHERE ($1::uuid IS NULL OR r.id=$1) AND ($2::uuid IS NULL OR u.id=$2)
+    AND ($3::date IS NULL OR c.due_on >= $3) AND ($4::date IS NULL OR c.due_on <= $4)
+    GROUP BY c.id,r.id,u.id,p.id ORDER BY c.due_on DESC,r.name`, [residentId,unitId,dueRange.from??null,dueRange.to??null]);
   return result.map(charge => ({...charge,status:chargeStatus(charge),balance:(cents(charge.total)-cents(charge.paid))/100}));
 }
 export async function activeResident(userId) {
@@ -69,13 +71,17 @@ export async function activeResident(userId) {
     JOIN properties p ON p.id=u.property_id WHERE r.user_id=$1 AND r.active AND l.ended_on IS NULL AND l.started_on<=$2`, [userId,localDate()]),
   'Não há locação ativa para esta conta.');
 }
-export async function tickets(residentId = null, unitId = null) {
+export async function tickets(residentId = null, unitId = null, ticketId = null, db) {
   return rows(`SELECT t.*, 'MK-' || lpad(t.number::text,greatest(6,length(t.number::text)),'0') AS protocol,
-     r.name AS resident_name,r.phone,p.id AS property_id,p.name AS property_name,u.name AS unit_name,
-     concat_ws(', ',p.street,p.number,nullif(p.complement,''),p.district,p.city,p.state) AS address, a.name AS assignee
+     coalesce(t.reported_resident_name,r.name) AS resident_name,coalesce(t.reported_phone,r.phone) AS phone,
+     p.id AS property_id,coalesce(t.reported_property_name,p.name) AS property_name,
+     coalesce(t.reported_unit_name,u.name) AS unit_name,
+     coalesce(t.reported_address,concat_ws(', ',p.street,nullif(p.number,''),nullif(p.complement,''),p.district,p.city,p.state,nullif(p.postal_code,''))) AS address,
+     a.name AS assignee
      FROM maintenance_tickets t JOIN residents r ON r.id=t.resident_id JOIN units u ON u.id=t.unit_id
      JOIN properties p ON p.id=u.property_id LEFT JOIN users a ON a.id=t.assigned_to
-     WHERE ($1::uuid IS NULL OR t.resident_id=$1) AND ($2::uuid IS NULL OR t.unit_id=$2) ORDER BY t.created_at DESC`, [residentId,unitId]);
+     WHERE ($1::uuid IS NULL OR t.resident_id=$1) AND ($2::uuid IS NULL OR t.unit_id=$2)
+     AND ($3::uuid IS NULL OR t.id=$3) ORDER BY t.created_at DESC`, [residentId,unitId,ticketId], db);
 }
 export async function publicListings() {
   return rows(`SELECT l.id,l.title,l.description,CASE WHEN l.show_district THEN p.district ELSE '' END AS district,

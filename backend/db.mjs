@@ -3,7 +3,11 @@ import pg from 'pg';
 let pool;
 const connections = new Set();
 export function database() {
-  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL precisa ser configurada no backend.');
+  if (!process.env.DATABASE_URL) {
+    const error = new Error('DATABASE_URL precisa ser configurada no backend.');
+    error.code = 'DATABASE_URL_MISSING';
+    throw error;
+  }
   if (!pool) {
     pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 5, connectionTimeoutMillis: 6000 });
     pool.on('error', error => console.error('Conexão ociosa interrompida', error.code || error.name));

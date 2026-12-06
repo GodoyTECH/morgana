@@ -3,7 +3,7 @@ import multer from 'multer';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { rows, transaction } from './db.mjs';
-import { HttpError, identifier, canWrite } from './security.mjs';
+import { HttpError, identifier, canWrite, isProduction } from './security.mjs';
 import { activeResident, audit, first } from './models.mjs';
 import { storage } from './storage/provider.mjs';
 
@@ -46,7 +46,7 @@ media.post('/:kind/:id', async (req,res,next) => { req.mediaContext=await author
   const mime = imageMime(req.file.buffer);
   const phase = kind==='ticket' ? z.enum(['Solicitação','Antes','Depois']).parse(req.body.phase || 'Solicitação') : null;
   if (req.user.role==='resident' && phase!=='Solicitação') throw new HttpError(403,'Categoria de fotografia não autorizada.');
-  const provider = storage();
+  const provider = storage(isProduction(req));
   const objectKey = randomUUID();
   await provider.put(objectKey,req.file.buffer,mime);
   try {
@@ -66,7 +66,7 @@ media.get('/:kind/:id/:mediaId', async (req,res) => {
   const {id,table,fk} = await authorize(req);
   const data = first(await rows(`SELECT m.object_key,m.mime FROM media m JOIN ${table} x ON x.media_id=m.id
     WHERE x.${fk}=$1 AND m.id=$2`,[id,identifier.parse(req.params.mediaId)]));
-  res.type(data.mime).send(await storage().get(data.object_key));
+  res.type(data.mime).send(await storage(isProduction(req)).get(data.object_key));
 });
 media.patch('/:kind/:id/:mediaId', async (req,res) => {
   const {id,table,fk} = await authorize(req,true);
@@ -83,7 +83,7 @@ media.delete('/:kind/:id/:mediaId', async (req,res) => {
   const {id,kind,table,fk} = await authorize(req,true);
   if (kind==='ticket') throw new HttpError(403,'Fotografias de chamados fazem parte do histórico.');
   const mediaId=identifier.parse(req.params.mediaId);
-  const provider=storage();
+  const provider=storage(isProduction(req));
   const key=await transaction(async db => {
     first(await rows(`DELETE FROM ${table} WHERE ${fk}=$1 AND media_id=$2 RETURNING media_id`,[id,mediaId],db));
     const [file]=await rows('DELETE FROM media WHERE id=$1 RETURNING object_key',[mediaId],db);
@@ -97,5 +97,5 @@ export async function readPublicPhoto(req,res) {
   const data=first(await rows(`SELECT m.object_key,m.mime FROM media m JOIN listing_photos x ON x.media_id=m.id
     JOIN listings l ON l.id=x.listing_id JOIN units u ON u.id=l.unit_id JOIN properties p ON p.id=u.property_id
     WHERE m.id=$1 AND l.published AND p.active AND u.status='Disponível'`,[identifier.parse(req.params.id)]));
-  res.type(data.mime).send(await storage().get(data.object_key));
+  res.type(data.mime).send(await storage(isProduction(req)).get(data.object_key));
 }

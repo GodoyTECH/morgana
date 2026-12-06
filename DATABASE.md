@@ -19,3 +19,5 @@ A cobrança registra valor, taxas e desconto próprios. Confirmar um pagamento b
 Cada sessão registra o valor por hora vigente no início. O percentual fica registrado por zelador e dia de referência. O relatório soma as sessões do dia, desconta uma vez cada lançamento ativo e divide o líquido diário positivo. Saldo negativo aparece como dívida. Sessões que atravessam a meia-noite pertencem ao dia em que começaram. Descontos excluídos são arquivados.
 
 A trilha de auditoria registra as principais mutações e preserva identificadores, horário e autor. Backups dos objetos devem acompanhar backups do banco, pois o banco guarda somente metadados de fotos.
+
+As migrações seguintes registram o contexto dos chamados e indexam os recebimentos por data. Para chamados antigos, o primeiro preenchimento usa o cadastro conhecido no momento da migração. Novos chamados guardam morador, telefone e endereço da abertura. As cobranças vencidas no período e os pagamentos recebidos no período são consultados separadamente.

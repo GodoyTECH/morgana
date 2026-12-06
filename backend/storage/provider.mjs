@@ -34,8 +34,8 @@ class SupabaseStorage extends StorageProvider {
   get(key) { return this.request('GET',key); }
   remove(key) { return this.request('DELETE',key); }
 }
-export function storage() {
+export function storage(production = process.env.NODE_ENV === 'production') {
   if (process.env.SUPABASE_URL && process.env.SUPABASE_BUCKET && process.env.SUPABASE_SERVICE_ROLE_KEY) return new SupabaseStorage();
-  if (process.env.NODE_ENV !== 'production' && process.env.LOCAL_STORAGE_DIR) return new LocalStorage();
+  if (!production && process.env.LOCAL_STORAGE_DIR) return new LocalStorage();
   throw new HttpError(503,'O armazenamento de fotografias precisa ser configurado.');
 }

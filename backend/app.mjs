@@ -3,7 +3,7 @@ import helmet from 'helmet';
 import bcrypt from 'bcryptjs';
 import { z, ZodError } from 'zod';
 import { rows, transaction } from './db.mjs';
-import { HttpError, identifier, authenticate, readSession, closeSession, signedIn, staff, write, hashPassword, canWrite, protectOrigin } from './security.mjs';
+import { HttpError, identifier, authenticate, readSession, closeSession, signedIn, staff, write, hashPassword, canWrite, protectOrigin, isProduction } from './security.mjs';
 import { schemas, selectors, saveRecord, first, audit, localDate, shiftDays, cents, charges, activeResident, tickets, publicListings, workReport, day, dueDay, short, optional, money, phone, email, categories, ticketStates } from './models.mjs';
 import { media, readPublicPhoto } from './media.mjs';
 import { publicDemo } from './public-demo.mjs';
@@ -22,18 +22,18 @@ const workDateSql="(now() AT TIME ZONE 'America/Sao_Paulo')::date";
 
 api.get('/demo', (_req,res) => res.json(publicDemo()));
 api.get('/health',async (_req,res) => { await rows('SELECT 1 FROM app_settings'); res.json({status:'ok'}); });
-api.get('/public/listings',async (_req,res) => {
+api.get('/public/listings',async (req,res) => {
   const [listings,[contact]] = await Promise.all([publicListings(),rows('SELECT public_phone,public_email FROM app_settings')]);
-  res.json({listings,contact,demo:process.env.MORGANA_DEMO==='1'});
+  res.json({listings,contact,demo:!isProduction(req)&&process.env.MORGANA_DEMO==='1'});
 });
 api.get('/public/photos/:id',readPublicPhoto);
 api.post('/login',authenticate);
 api.use(readSession);
-api.get('/session',(req,res)=>res.json({user:req.user||null,demo:process.env.MORGANA_DEMO==='1'}));
+api.get('/session',(req,res)=>res.json({user:req.user||null,demo:!isProduction(req)&&process.env.MORGANA_DEMO==='1'}));
 api.post('/logout',async (req,res)=>{ await closeSession(req,res); res.json({ok:true}); });
 api.use(signedIn);
 api.post('/password',async (req,res)=>{
-  const input=z.object({current:z.string().max(72),password:z.string()}).parse(req.body);
+  const input=z.object({current:z.string().refine(value=>Buffer.byteLength(value)<=72),password:z.string()}).parse(req.body);
   const newHash=await hashPassword(input.password);
   await transaction(async db=>{
     const [account]=await rows('SELECT password_hash FROM users WHERE id=$1 FOR UPDATE',[req.user.id],db);
@@ -54,7 +54,7 @@ api.get('/resident',async (req,res)=>{
 api.get('/tickets/:id',async (req,res)=>{
   const id=identifier.parse(req.params.id);
   const resident=req.user.role==='resident'?await activeResident(req.user.id):null;
-  const ticket=first((await tickets(resident?.id,resident?.unit_id)).filter(t=>t.id===id));
+  const ticket=first(await tickets(resident?.id,resident?.unit_id,id));
   const history=await rows('SELECT h.detail,h.created_at,u.name FROM ticket_history h JOIN users u ON u.id=h.actor_id WHERE h.ticket_id=$1 ORDER BY h.created_at',[id]);
   res.json({ticket,history});
 });
@@ -62,14 +62,17 @@ api.post('/tickets',async (req,res)=>{
   const input=z.object({resident_id:identifier.optional(),category:z.enum(categories),location:short(),description:short(3000),priority:z.enum(['Normal','Alta','Urgente'])}).parse(req.body);
   const isResident=req.user.role==='resident';
   if(!isResident && !canWrite(req.user,'manage_maintenance')) throw new HttpError(403,'Sem permissão para abrir chamados.');
-  const linked=isResident?await activeResident(req.user.id):first(await rows(`SELECT r.id,u.id AS unit_id FROM residents r JOIN leases l ON l.resident_id=r.id
-    JOIN units u ON u.id=l.unit_id WHERE r.id=$1 AND r.active AND l.ended_on IS NULL AND l.started_on<=${workDateSql}`,[input.resident_id||null]),'Selecione um morador com locação ativa.');
-  const id=await transaction(async db=>{
-    const entry=await saveRecord(db,'maintenance_tickets',{resident_id:linked.id,unit_id:linked.unit_id,category:input.category,location:input.location,description:input.description,priority:input.priority});
+  const ticket=await transaction(async db=>{
+    const linked=first(await rows(`SELECT r.id AS resident_id,l.unit_id,r.name AS reported_resident_name,
+      r.phone AS reported_phone,p.name AS reported_property_name,u.name AS reported_unit_name,
+      concat_ws(', ',p.street,nullif(p.number,''),nullif(p.complement,''),p.district,p.city,p.state,nullif(p.postal_code,'')) AS reported_address
+      FROM leases l JOIN residents r ON r.id=l.resident_id JOIN units u ON u.id=l.unit_id JOIN properties p ON p.id=u.property_id
+      WHERE ${isResident?'r.user_id':'r.id'}=$1 AND r.active AND l.ended_on IS NULL AND l.started_on<=${workDateSql}
+      FOR UPDATE OF l`,[isResident?req.user.id:input.resident_id||null],db),'Selecione um morador com locação ativa.');
+    const entry=await saveRecord(db,'maintenance_tickets',{...linked,category:input.category,location:input.location,description:input.description,priority:input.priority});
     await ticketEvent(db,entry.id,req.user.id,'Chamado aberto');
-    return entry.id;
+    return first(await tickets(linked.resident_id,linked.unit_id,entry.id,db));
   });
-  const ticket=first((await tickets(linked.id,linked.unit_id)).filter(t=>t.id===id));
   const [{caretaker_phone}]=await rows('SELECT caretaker_phone FROM app_settings');
   const text=['NOVO CHAMADO - MORGANA KITNETS','Protocolo: '+ticket.protocol,'Morador: '+ticket.resident_name,'Telefone: '+ticket.phone,
     'Imóvel: '+ticket.property_name,'Unidade: '+ticket.unit_name,'Endereço: '+ticket.address,'Categoria: '+ticket.category,
@@ -162,6 +165,20 @@ api.post('/residents/:id/account',write('manage_rentals'),async(req,res)=>{
   }));
 });
 
+api.get('/reports/finance',async (req,res)=>{
+  const range=z.object({from:day,to:day}).parse(req.query);
+  if(range.from>range.to) throw new HttpError(400,'A data inicial deve ser anterior ou igual à data final.');
+  const [due,payments]=await Promise.all([
+    charges(null,null,range),
+    rows(`SELECT pay.id,pay.paid_on::text,pay.amount,c.due_on::text,r.name AS resident_name,
+      p.name AS property_name,u.name AS unit_name
+      FROM rental_payments pay JOIN rental_charges c ON c.id=pay.charge_id
+      JOIN leases l ON l.id=c.lease_id JOIN residents r ON r.id=l.resident_id
+      JOIN units u ON u.id=l.unit_id JOIN properties p ON p.id=u.property_id
+      WHERE pay.paid_on BETWEEN $1 AND $2 ORDER BY pay.paid_on DESC,pay.id`,[range.from,range.to])
+  ]);
+  res.json({due,payments});
+});
 api.get('/charges',async (_req,res)=>res.json(await charges()));
 api.get('/charges/:id/payments',async (req,res)=>res.json(await rows(`SELECT p.id,p.amount,p.paid_on::text,p.notes,u.name AS recorded_by
   FROM rental_payments p JOIN users u ON u.id=p.recorded_by WHERE p.charge_id=$1 ORDER BY p.paid_on,p.created_at`,[identifier.parse(req.params.id)])));
@@ -178,6 +195,20 @@ api.post('/charges',write('manage_rentals'),async (req,res)=>{
     const charge=await saveRecord(db,'rental_charges',{...input,due_on,base:input.base??lease.rent,fees:input.fees??lease.fees});
     await audit(db,req.user.id,'create','rental_charges',charge.id);
     return charge;
+  }));
+});
+api.patch('/charges/:id',write('manage_rentals'),async (req,res)=>{
+  const id=identifier.parse(req.params.id);
+  const data=z.object({base:money,fees:money,discount:money,due_on:day,notes:optional()}).parse(req.body);
+  const total=cents(data.base)+cents(data.fees)-cents(data.discount);
+  if(total<0) throw new HttpError(400,'O desconto não pode exceder a soma do aluguel e das taxas.');
+  res.json(await transaction(async db=>{
+    const charge=first(await rows('SELECT id,base,fees,discount,due_on::text,notes FROM rental_charges WHERE id=$1 FOR UPDATE',[id],db));
+    const [{paid}]=await rows('SELECT coalesce(sum(amount),0) AS paid FROM rental_payments WHERE charge_id=$1',[id],db);
+    if(total<cents(paid)) throw new HttpError(409,'O novo total não pode ser menor que o valor já recebido.');
+    const updated=await saveRecord(db,'rental_charges',data,id);
+    await audit(db,req.user.id,'update','rental_charges',id,{previous:charge,next:data});
+    return updated;
   }));
 });
 api.post('/charges/:id/payments',write('manage_rentals'),async (req,res)=>{
@@ -334,6 +365,6 @@ api.use((error,_req,res,_next)=>{
   if(['23505','23P01'].includes(error.code)) return res.status(409).json({error:'Já existe um registro incompatível ou uma sessão aberta.'});
   if(['23503','23514','22003'].includes(error.code)) return res.status(400).json({error:'Revise os dados e os vínculos do registro.'});
   if(error.status===400||error.status===413) return res.status(error.status).json({error:'Requisição inválida ou acima do limite.'});
-  console.error('Erro interno da API',error.code||error.name);
+  console.error('Erro interno da API',{method:_req.method,route:_req.route?.path,code:error.code||error.name});
   res.status(503).json({error:'Serviço indisponível. Verifique a configuração do ambiente ou tente novamente.'});
 });

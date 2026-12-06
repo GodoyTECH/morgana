@@ -88,9 +88,10 @@ export function Work({user,view}:{user:User;view:'clock'|'calendar'|'discounts'}
 export function Reports() {
   const today=dayKey();
   const [type,setType]=useState('Horas trabalhadas'),[range,setRange]=useState('Mensal'),[from,setFrom]=useState(today.slice(0,8)+'01'),[to,setTo]=useState(today),[message,setMessage]=useState(''),[failure,setFailure]=useState('');
-  const work=useData<RecordData>(workPath(from,to)),rent=useData<RecordData[]>('/charges'),tickets=useData<RecordData[]>('/tickets');
+  const work=useData<RecordData>(workPath(from,to)),rent=useData<{due:RecordData[];payments:RecordData[]}>('/reports/finance?from='+from+'&to='+to),tickets=useData<RecordData[]>('/tickets');
   const days=work.data?.days||[];
-  const entries=type==='Financeiro'?(rent.data||[]).filter(row=>row.due_on>=from&&row.due_on<=to):(tickets.data||[]).filter(row=>{
+  const receipts=rent.data?.payments||[];
+  const entries=type==='Financeiro'?(rent.data?.due||[]):(tickets.data||[]).filter(row=>{
     const opened=dayKey(new Date(row.created_at)),closed=row.closed_at?dayKey(new Date(row.closed_at)):'';
     return (opened>=from&&opened<=to)||(closed>=from&&closed<=to);
   });
@@ -108,7 +109,8 @@ export function Reports() {
     [],['Descontos','Data','Zelador','Motivo','Observação','Valor'],...discounts.map((x:RecordData)=>['Desconto',dateLabel(x.work_date),x.name,x.reason,x.notes,Number(x.amount)]),
     [],['Bruto','Descontos','Líquido','Aluguel','Pagamento pessoal','Saldo devedor'],[values.gross,values.deductions,values.net,values.rent,values.personal,values.debt]
   ]:type==='Financeiro'?[
-    ['Morador','Unidade','Vencimento','Total','Pago','Saldo','Situação'],...entries.map(x=>[x.resident_name,x.unit_name,dateLabel(x.due_on),Number(x.total),Number(x.paid),Number(x.balance),x.status])
+    ['Morador','Unidade','Vencimento','Total','Pago','Saldo','Situação'],...entries.map(x=>[x.resident_name,x.unit_name,dateLabel(x.due_on),Number(x.total),Number(x.paid),Number(x.balance),x.status]),
+    [],['Data do recebimento','Morador','Imóvel','Unidade','Valor'],...receipts.map(x=>[dateLabel(x.paid_on),x.resident_name,x.property_name,x.unit_name,Number(x.amount)])
   ]:[['Protocolo','Categoria','Imóvel','Unidade','Abertura','Conclusão','Situação','Serviço'],...entries.map(x=>[x.protocol,x.category,x.property_name,x.unit_name,dateLabel(x.created_at),dateLabel(x.closed_at),x.status,x.resolution])];
   const report=['MORGANA KITNETS',type==='Horas trabalhadas'?'RELATÓRIO DE TRABALHO':('RELATÓRIO · '+type.toUpperCase()),'Período: '+dateLabel(from)+' a '+dateLabel(to),'',
     ...(type==='Horas trabalhadas'?[
@@ -130,7 +132,7 @@ export function Reports() {
     {!activeSource.data&&!activeSource.error?<Loading/>:type==='Horas trabalhadas'?<><Financial days={days}/><section className="card panel"><div className="panel-header"><div><h2>Detalhamento das sessões</h2><p>{values.sessions} sessões concluídas</p></div></div><DataTable items={sessions} columns={[
       {label:'Data',render:x=>dateLabel(x.work_date)},{label:'Zelador',key:'name'},{label:'Início',render:x=>hour(x.started_at)},{label:'Fim',render:x=>hour(x.ended_at)},{label:'Duração',render:x=>duration(x.seconds)},{label:'Valor/hora',render:x=>brl(x.hourly_rate)},{label:'Bruto',render:x=>brl(x.gross)}]}/></section></>:
     <><div className="simple-metrics">{(type==='Financeiro'?
-      [['Previsto',brl(total(entries,'total'))],['Recebido',brl(total(entries,'paid'))],['Em aberto',brl(total(entries,'balance'))],
+      [['Previsto',brl(total(entries,'total'))],['Recebido no período',brl(total(receipts,'amount'))],['Saldo atual',brl(total(entries,'balance'))],
        ['Em atraso',brl(total(entries.filter(row=>row.due_on<today),'balance'))],['Descontos',brl(total(entries,'discount'))]]:
       [['Solicitações',entries.length],['Concluídas',entries.filter(row=>row.status==='Concluído').length],
        ['Pendentes',entries.filter(row=>!['Concluído','Cancelado'].includes(row.status)).length]]
@@ -138,6 +140,9 @@ export function Reports() {
     <section className="card panel"><div className="panel-header"><div><h2>{type==='Financeiro'?'Aluguéis no período':'Manutenções no período'}</h2><p>{entries.length} registros</p></div></div>
       <DataTable items={entries} columns={type==='Financeiro'?[
         {label:'Morador',key:'resident_name'},{label:'Vencimento',render:x=>dateLabel(x.due_on)},{label:'Previsto',render:x=>brl(x.total)},{label:'Pago',render:x=>brl(x.paid)},{label:'Saldo',render:x=>brl(x.balance)},{label:'Situação',render:x=><Badge value={x.status}/>}
-      ]:[{label:'Protocolo',key:'protocol'},{label:'Categoria',key:'category'},{label:'Abertura',render:x=>dateLabel(x.created_at)},{label:'Conclusão',render:x=>dateLabel(x.closed_at)},{label:'Serviço',key:'resolution'},{label:'Tempo de atendimento',render:x=>x.started_at&&x.closed_at?duration((Date.parse(x.closed_at)-Date.parse(x.started_at))/1000):'—'},{label:'Situação',render:x=><Badge value={x.status}/>}]} actions={type==='Manutenção'?row=><a className="btn small secondary" href={'/manutencao?chamado='+row.id}>Ver serviço e fotos</a>:undefined}/></section></>}
+      ]:[{label:'Protocolo',key:'protocol'},{label:'Categoria',key:'category'},{label:'Abertura',render:x=>dateLabel(x.created_at)},{label:'Conclusão',render:x=>dateLabel(x.closed_at)},{label:'Serviço',key:'resolution'},{label:'Tempo de atendimento',render:x=>x.started_at&&x.closed_at?duration((Date.parse(x.closed_at)-Date.parse(x.started_at))/1000):'—'},{label:'Situação',render:x=><Badge value={x.status}/>}]} actions={type==='Manutenção'?row=><a className="btn small secondary" href={'/manutencao?chamado='+row.id}>Ver serviço e fotos</a>:undefined}/></section>
+    {type==='Financeiro'&&<section className="card panel"><div className="panel-header"><div><h2>Recebimentos no período</h2><p>Pagamentos pela data em que foram recebidos.</p></div></div>
+      <DataTable items={receipts} columns={[{label:'Recebimento',render:x=>dateLabel(x.paid_on)},{label:'Morador',key:'resident_name'},{label:'Unidade',render:x=>x.property_name+' · '+x.unit_name},{label:'Valor',render:x=>brl(x.amount)}]}/>
+    </section>}</>}
   </>;
 }
