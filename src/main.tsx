@@ -29,14 +29,20 @@ type Session={user:User|null;demo:boolean};
 function Login({demo,onLogin,go}:{demo:boolean;onLogin:()=>void;go:(path:string)=>void}) {
   const [error,setError]=useState(''),[busy,setBusy]=useState(false);
   const demoAccounts=[['gestao','Administração'],['zelador','Zelador'],['moradora','Moradora']];
+  async function login(credentials:RecordData) {
+    await api('/login','POST',credentials);
+    const session=await api<Session>('/session');
+    if(!session.user)throw new Error('A senha foi aceita, mas a sessão não foi reconhecida. Confira se o navegador permite cookies deste site.');
+    go('/');onLogin();
+  }
   async function demoLogin(account:string){
     setError('');setBusy(true);
-    try{await api('/login','POST',{email:account+'@morgana.example',password:'MorganaDemo2026!'});go('/');onLogin();}catch(failure){setError((failure as Error).message);}finally{setBusy(false);}
+    try{await login({email:account+'@morgana.example',password:'MorganaDemo2026!'});}catch(failure){setError((failure as Error).message);}finally{setBusy(false);}
   }
   return <main className="login">
     <section className="login-feature"><Brand/><div><h1>Seu imóvel.<br/>Sua gestão.</h1><p>Acompanhe locações, pagamentos e manutenção em uma única plataforma.</p></div><a href="/vitrine">Ver kitnets disponíveis <ArrowUpRight size={17}/></a></section>
     <section className="login-panel"><div className="login-card"><div className="login-mobile-brand"><Brand/></div><h2>Entre na sua conta</h2><p>Acesse a plataforma da Morgana Kitnets.</p>
-      <Form fields={[{key:'email',type:'email',label:'E-mail',required:true,wide:true},{key:'password',type:'password',label:'Senha',required:true,wide:true}]} button="Entrar" onSave={async values=>{await api('/login','POST',values);go('/');onLogin();}}/>
+      <Form fields={[{key:'email',type:'email',label:'E-mail',autoComplete:'username',required:true,wide:true},{key:'password',type:'password',label:'Senha',autoComplete:'current-password',reveal:true,required:true,wide:true}]} button="Entrar" onSave={login}/>
       {demo&&<div className="demo-login"><p>Ambiente demonstrativo</p><div>{demoAccounts.map(([account,label])=><button key={account} className="btn secondary" disabled={busy} onClick={()=>demoLogin(account)}>{label} <ArrowRight size={14}/></button>)}</div><ErrorNotice message={error}/></div>}
       {!demo&&<div className="demo-login"><a className="btn secondary" href="/demo">Entrar na demonstração <ArrowRight size={16}/></a></div>}
       <div className="toolbar"><a className="login-privacy" href="/privacidade">Política de privacidade</a>{!demo&&<a className="login-privacy" href="/recuperar-gestao">Recuperar acesso da gestão</a>}</div>

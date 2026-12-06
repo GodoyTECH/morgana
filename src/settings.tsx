@@ -15,7 +15,7 @@ const permissions=[
   {key:'manage_settings',label:'Alterar configurações'}
 ];
 export function ChangePassword({onDone}:{onDone:()=>void}) {
-  return <Form button="Alterar senha" fields={[{key:'current',label:'Senha atual',type:'password',required:true},{key:'password',label:'Nova senha (mín. 12 caracteres)',type:'password',required:true}]}
+  return <Form button="Alterar senha" fields={[{key:'current',label:'Senha atual',type:'password',autoComplete:'current-password',required:true},{key:'password',label:'Nova senha (mín. 12 caracteres)',type:'password',required:true}]}
     onSave={async values=>{await api('/password','POST',values);onDone();}}/>;
 }
 export function Settings({user}:{user:User}) {

@@ -7,7 +7,9 @@ export async function api<T = unknown>(path: string, method = 'GET', data?: unkn
   });
   if(!response.ok) {
     const error = await response.json().catch(()=>({}));
-    throw new Error(error.error || 'Não foi possível concluir sua solicitação.');
+    const message=error.error || 'Não foi possível concluir sua solicitação.';
+    const reference=response.headers.get('X-Morgana-Login-Reference');
+    throw new Error(reference?message+' Referência: '+reference:message);
   }
   return response.json() as Promise<T>;
 }

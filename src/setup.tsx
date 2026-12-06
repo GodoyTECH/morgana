@@ -34,7 +34,7 @@ export function ManagementRecovery() {
       {email?<><Success message={'Senha atualizada para '+email+'.'}/><a className="btn primary" href="/entrar">Ir para o login</a></>:
         <><p>Use um código de recuperação recém-gerado no SQL Editor do Neon e escolha uma senha nova.</p>
           <Form fields={[
-            {key:'token',label:'Código de recuperação',type:'password',required:true,wide:true},
+            {key:'token',label:'Código de recuperação',type:'password',autoComplete:'off',required:true,wide:true},
             {key:'password',label:'Nova senha (mín. 12 caracteres)',type:'password',required:true,wide:true},
             {key:'confirm',label:'Confirme a nova senha',type:'password',required:true,wide:true}
           ]} button="Salvar nova senha" onSave={async ({token,password,confirm})=>{

@@ -77,3 +77,20 @@ Com o esquema inicial do Morgana instalado, copie [ACESSOS_NEON.sql](ACESSOS_NEO
 Em [Recuperar acesso da gestão](https://morganakitnets.netlify.app/recuperar-gestao), use o código de 64 caracteres da linha da gestão em até 30 minutos. Defina uma senha própria. O código perde a validade após o uso e o site revoga as sessões antigas. Se aparecer **código inválido ou expirado** com um código novo, confira o projeto, branch e banco da URL da Function. As senhas temporárias do Zelador e da Moradora são usadas diretamente no login e exigem troca no primeiro acesso.
 
 Gestão e proprietária compartilham o painel de gestão. Para o uso regular, crie a conta de Zelador em **Configurações → Contas da equipe** e vincule a conta de Morador ao cadastro em **Moradores**. O Zelador trabalha na manutenção, no cronômetro e no calendário, com consulta às próprias horas. O Morador consulta somente a unidade vinculada.
+
+## Diagnosticar o login
+
+A senha digitada deve corresponder ao hash bcrypt armazenado. O limite é de 72 bytes em UTF-8. A senha temporária gerada pelo SQL tem 43 caracteres ASCII. O formulário conserva o valor integral, inclusive espaços se fizerem parte da senha.
+
+Em caso de falha, pesquise a **Referência** mostrada abaixo do formulário nos logs da Function **api**. O evento **Login Morgana** mostra a causa sem registrar e-mail, senha ou hash.
+
+| Motivo no log | Verificação |
+| --- | --- |
+| `conta_ausente` | Confirme o e-mail e se a Function consulta a branch e o banco em que você criou a conta. |
+| `conta_inativa` | Confira o estado da conta em `users`. |
+| `locacao_inativa` | Vincule a conta do morador a uma locação ativa. |
+| `hash_invalido` | Redefina a senha pelo fluxo de recuperação ou pela gestão da equipe. |
+| `senha_divergente` | Confira o valor digitado ou redefina a senha. |
+| `dados_invalidos` | Confira o e-mail e o limite de 72 bytes. |
+| `origem_invalida` | Confira a origem publicada e `APP_ORIGIN`. |
+| `limite_tentativas` | Aguarde 15 minutos antes de tentar novamente. |

@@ -3,7 +3,7 @@ import helmet from 'helmet';
 import bcrypt from 'bcryptjs';
 import { z, ZodError } from 'zod';
 import { rows, transaction } from './db.mjs';
-import { HttpError, identifier, authenticate, readSession, closeSession, signedIn, staff, write, hashPassword, canWrite, protectOrigin, isProduction, workCheckpoint } from './security.mjs';
+import { HttpError, identifier, authenticate, readSession, closeSession, signedIn, staff, write, hashPassword, canWrite, protectOrigin, isProduction, workCheckpoint, traceLogin, loginPassword } from './security.mjs';
 import { schemas, selectors, saveRecord, first, audit, localDate, shiftDays, cents, charges, activeResident, tickets, publicListings, workReport, day, dueDay, short, optional, money, phone, email, categories, ticketStates } from './models.mjs';
 import { media, readPublicPhoto } from './media.mjs';
 import { publicDemo } from './public-demo.mjs';
@@ -16,7 +16,7 @@ app.use(helmet({contentSecurityPolicy:{directives:{upgradeInsecureRequests:proce
 const api=express.Router();
 app.use('/api',api);
 api.use((_req,res,next) => { res.set('Cache-Control','no-store'); next(); });
-api.use(protectOrigin,express.json({limit:'96kb'}));
+api.use(traceLogin,protectOrigin,express.json({limit:'96kb'}));
 const result=(res,data)=>res.status(201).json(data);
 const portPhone=phone.or(z.literal(''));
 const workDateSql="(now() AT TIME ZONE 'America/Sao_Paulo')::date";
@@ -36,7 +36,7 @@ api.get('/session',(req,res)=>res.json({user:req.user||null,demo:!isProduction(r
 api.post('/logout',async (req,res)=>{ await closeSession(req,res); res.json({ok:true}); });
 api.use(signedIn);
 api.post('/password',async (req,res)=>{
-  const input=z.object({current:z.string().refine(value=>Buffer.byteLength(value)<=72),password:z.string()}).parse(req.body);
+  const input=z.object({current:loginPassword,password:z.string()}).parse(req.body);
   const newHash=await hashPassword(input.password);
   await transaction(async db=>{
     const [account]=await rows('SELECT password_hash FROM users WHERE id=$1 FOR UPDATE',[req.user.id],db);
@@ -367,6 +367,10 @@ api.get('/dashboard',async(_req,res)=>{
 });
 api.use((_req,_res)=>{throw new HttpError(404,'Rota não encontrada.');});
 api.use((error,_req,res,_next)=>{
+  if (_req.loginReference) {
+    const reason=error.reason || (error instanceof ZodError?'dados_invalidos':error.code||error.name);
+    console.warn('Login Morgana',{reference:_req.loginReference,reason});
+  }
   if(error instanceof ZodError) return res.status(400).json({error:error.issues.map(issue=>issue.path.length?issue.path.join('.')+': '+issue.message:issue.message).join(' ')});
   if(error.code==='LIMIT_FILE_SIZE') return res.status(413).json({error:'A fotografia deve ter até 4 MB.'});
   if(error.name==='MulterError') return res.status(400).json({error:'Envie uma fotografia por vez.'});

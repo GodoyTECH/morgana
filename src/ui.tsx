@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { AlertCircle, Building2, Check, ChevronDown, CircleHelp, Inbox, X } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from 'react';
+import { AlertCircle, Building2, Check, ChevronDown, CircleHelp, Eye, EyeOff, Inbox, X } from 'lucide-react';
 import { api } from './services';
 
 export type RecordData = Record<string, any>;
@@ -44,7 +44,7 @@ export function Modal({title,children,onClose}:{title:string;children:ReactNode;
   useEffect(()=>{dialog.current?.showModal();},[]);
   return <dialog ref={dialog} onCancel={event=>{event.preventDefault();onClose();}} onClick={event=>{if(event.target===event.currentTarget)onClose();}}><div className="modal-body"><header><h2>{title}</h2><button className="icon-btn" aria-label="Fechar" onClick={onClose}><X size={20}/></button></header>{children}</div></dialog>;
 }
-export type Field = {key:string;label:string;type?:'text'|'email'|'tel'|'date'|'month'|'number'|'textarea'|'checkbox'|'password'|'select';options?:{label:string;value:string}[];required?:boolean;placeholder?:string;min?:number;max?:number;step?:number;wide?:boolean};
+export type Field = {key:string;label:string;type?:'text'|'email'|'tel'|'date'|'month'|'number'|'textarea'|'checkbox'|'password'|'select';options?:{label:string;value:string}[];required?:boolean;placeholder?:string;min?:number;max?:number;step?:number;wide?:boolean;autoComplete?:string;reveal?:boolean};
 export const options=(list:string[])=>list.map(value=>({value,label:value}));
 export function readForm(form: HTMLFormElement, fields: Field[]) {
   const data=new FormData(form);
@@ -57,16 +57,27 @@ export function readForm(form: HTMLFormElement, fields: Field[]) {
     return [field.key,value];
   }));
 }
+function RevealablePassword(props:InputHTMLAttributes<HTMLInputElement>) {
+  const [visible,setVisible]=useState(false);
+  return <div className="password-control">
+    <input {...props} type={visible?'text':'password'} spellCheck={false}/>
+    <button type="button" className="icon-btn" aria-label={visible?'Ocultar senha':'Mostrar senha'} onClick={()=>setVisible(value=>!value)}>
+      {visible?<EyeOff size={18}/>:<Eye size={18}/>}
+    </button>
+  </div>;
+}
 export function Fields({fields,initial={}}:{fields:Field[];initial?:RecordData}) {
   return <div className="fields">{fields.map(field=>{
     const value=initial[field.key]??'';
     const id='field-'+field.key;
     const shared={id,name:field.key,required:field.required,placeholder:field.placeholder};
+    const autocomplete=field.autoComplete??(field.type==='password'?'new-password':undefined);
     return <div className={'field '+(field.wide?'wide':'')} key={field.key}>{field.type==='checkbox'?
       <label className="check"><input type="checkbox" name={field.key} defaultChecked={Boolean(value)}/>{field.label}</label>:
       <><label htmlFor={id}>{field.label}</label>{field.type==='textarea'?<textarea {...shared} rows={3} defaultValue={value}/>:
         field.type==='select'?<select {...shared} defaultValue={value}><option value="">Selecione</option>{field.options?.map(item=><option key={item.value} value={item.value}>{item.label}</option>)}</select>:
-        <input {...shared} type={field.type||'text'} autoComplete={field.type==='password'?'new-password':undefined} min={field.min} max={field.max} step={field.step} defaultValue={field.type==='month'?String(value).slice(0,7):value}/>}</>}</div>;
+        field.type==='password'&&field.reveal?<RevealablePassword {...shared} autoComplete={autocomplete} defaultValue={value}/>:
+        <input {...shared} type={field.type||'text'} autoComplete={autocomplete} min={field.min} max={field.max} step={field.step} defaultValue={field.type==='month'?String(value).slice(0,7):value}/>}</>}</div>;
   })}</div>;
 }
 export function Form({fields,initial,onSave,button='Salvar',after}:{fields:Field[];initial?:RecordData;onSave:(value:RecordData)=>Promise<unknown>;button?:string;after?:ReactNode}) {

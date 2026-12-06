@@ -380,3 +380,44 @@ test('recupera hash inválido e valida os três acessos pela Function de produç
     else process.env.APP_ORIGIN=beforeOrigin;
   }
 });
+
+test('login respeita os 72 bytes e não compartilha tentativas quando falta IP da Function',async t=>{
+  const {handler}=await import('../backend/functions/api.mjs');
+  const {hash, hashPassword}=await import('../backend/security.mjs');
+  const email='login-limite@example.test';
+  const exact=' '+('á'.repeat(35))+' ';
+  assert.equal(Buffer.byteLength(exact),72);
+  const digest=await hashPassword(exact);
+  await rows("INSERT INTO users(name,email,password_hash,role) VALUES('Conta de teste',$1,$2,'admin')",[email,digest]);
+  await rows("INSERT INTO login_limits VALUES($1,60,now()+interval '15 minutes') ON CONFLICT (scope) DO UPDATE SET attempts=60,expires_at=excluded.expires_at",[hash('ip:undefined')]);
+  const diagnostics=t.mock.method(console,'warn',()=>{});
+  const previousOrigin=process.env.APP_ORIGIN;
+  process.env.APP_ORIGIN='https://morgana.example';
+  const login=(password,ip)=>handler({
+    httpMethod:'POST',path:'/.netlify/functions/api/api/login',body:JSON.stringify({email:email.toUpperCase(),password}),
+    headers:{host:'morgana.example',origin:process.env.APP_ORIGIN,'content-type':'application/json',...(ip&&{'x-nf-client-connection-ip':ip})},
+    requestContext:{}
+  },{});
+  try{
+    const tooLong=await login(exact+'a');
+    assert.equal(tooLong.statusCode,400);
+    assert.match(JSON.parse(tooLong.body).error,/72 bytes/);
+    assert.equal((await login(exact.trim())).statusCode,401);
+    assert.equal((await login(exact)).statusCode,200);
+
+    const ip='203.0.113.14';
+    await rows("INSERT INTO login_limits VALUES($1,60,now()+interval '15 minutes')",[hash('ip:'+ip)]);
+    assert.equal((await login(exact,ip)).statusCode,429);
+
+    await rows('UPDATE users SET password_hash=$2 WHERE email=$1',[email,'texto puro']);
+    const invalid=await login(exact);
+    assert.equal(invalid.statusCode,401);
+    const reference=invalid.headers['x-morgana-login-reference'];
+    assert.match(reference,/^[a-f0-9-]{36}$/);
+    assert.deepEqual(JSON.parse(invalid.body),{error:'E-mail ou senha inválidos.'});
+    assert.deepEqual(diagnostics.mock.calls.at(-1).arguments,['Login Morgana',{reference,reason:'hash_invalido'}]);
+  }finally{
+    if(previousOrigin===undefined)delete process.env.APP_ORIGIN;
+    else process.env.APP_ORIGIN=previousOrigin;
+  }
+});

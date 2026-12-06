@@ -1,18 +1,35 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { isIP } from 'node:net';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { rows } from './db.mjs';
 
 export class HttpError extends Error {
-  constructor(status, message) { super(message); this.status = status; }
+  constructor(status, message, reason) { super(message); this.status = status; this.reason = reason; }
 }
-export const password = z.string().min(12, 'Use pelo menos 12 caracteres na senha.').refine(value => Buffer.byteLength(value) <= 72, 'A senha excede 72 bytes.');
+const withinBcryptLimit = value => Buffer.byteLength(value) <= 72;
+const passwordLimitMessage = 'A senha excede o limite de 72 bytes. Caracteres acentuados podem ocupar mais de um byte.';
+export const loginPassword = z.string().min(1, 'Informe a senha.').refine(withinBcryptLimit, passwordLimitMessage);
+export const password = z.string().min(12, 'Use pelo menos 12 caracteres na senha.').refine(withinBcryptLimit, passwordLimitMessage);
 export const identifier = z.uuid();
 export const hash = value => createHash('sha256').update(value).digest('hex');
 export const hashPassword = value => bcrypt.hash(password.parse(value), 12);
 export const isProduction = req => req.morganaHosted === true || process.env.NODE_ENV === 'production';
 const cookieName = req => isProduction(req) ? '__Host-morgana' : 'morgana';
 const cookieOptions = req => ({ httpOnly: true, secure: isProduction(req), sameSite: 'lax', path: '/' });
+const residentHasAccess = `(u.role<>'resident' OR EXISTS(
+  SELECT 1 FROM residents r JOIN leases l ON l.resident_id=r.id
+  WHERE r.user_id=u.id AND r.active AND l.ended_on IS NULL
+    AND l.started_on <= (now() AT TIME ZONE 'America/Sao_Paulo')::date
+))`;
+
+export function traceLogin(req,res,next) {
+  if (req.method==='POST' && req.path.toLowerCase().replace(/\/$/,'')==='/login') {
+    req.loginReference = randomUUID();
+    res.set('X-Morgana-Login-Reference',req.loginReference);
+  }
+  next();
+}
 
 export async function openSession(req, res, userId) {
   const token = randomBytes(32).toString('hex');
@@ -28,10 +45,7 @@ export async function readSession(req, _res, next) {
       ARRAY(SELECT permission FROM user_permissions WHERE user_id=u.id) AS permissions
       FROM sessions s JOIN users u ON u.id=s.user_id
       WHERE s.token_hash=$1 AND s.expires_at>now() AND u.active
-      AND (u.role<>'resident' OR EXISTS(
-        SELECT 1 FROM residents r JOIN leases l ON l.resident_id=r.id
-        WHERE r.user_id=u.id AND r.active AND l.started_on <= (now() AT TIME ZONE 'America/Sao_Paulo')::date
-          AND l.ended_on IS NULL))`, [req.sessionHash]);
+      AND ${residentHasAccess}`, [req.sessionHash]);
   }
   next();
 }
@@ -45,7 +59,7 @@ export function protectOrigin(req, _res, next) {
   const configured = process.env.APP_ORIGIN;
   if (req.get('sec-fetch-site') === 'cross-site' || (isProduction(req) && !configured) ||
     (origin && origin !== (configured || `${req.protocol}://${req.get('host')}`))) {
-    throw new HttpError(403, 'Origem da solicitação não autorizada.');
+    throw new HttpError(403, 'Origem da solicitação não autorizada.', 'origem_invalida');
   }
   if (!req.is('application/json') && !req.is('multipart/form-data')) throw new HttpError(415, 'Tipo de conteúdo inválido.');
   next();
@@ -79,26 +93,37 @@ export const write = permission => (req, _res, next) => {
 };
 const dummyHash = bcrypt.hashSync('morgana-invalid-account-password-check', 12);
 export async function authenticate(req, res) {
-  const body = z.object({email: z.email().max(254), password: z.string().refine(value=>Buffer.byteLength(value)<=72)}).parse(req.body);
-  const email = body.email.toLowerCase();
+  const body = z.object({
+    email: z.string().trim().toLowerCase().pipe(z.email().max(254)),
+    password: loginPassword
+  }).parse(req.body);
+  const emailScope = hash('email:' + body.email);
+  // Netlify supplies the client IP at its ingress. A missing IP must not aggregate all visitors.
+  const ip = req.morganaHosted ? req.get('x-nf-client-connection-ip') || req.socket.remoteAddress : req.ip;
+  const scopes = [emailScope];
+  if (ip && isIP(ip)) scopes.push(hash('ip:' + ip));
   const limits = await rows(`INSERT INTO login_limits(scope,attempts,expires_at)
     SELECT scope, 1, now()+interval '15 minutes' FROM unnest($1::text[]) AS scope
     ON CONFLICT(scope) DO UPDATE SET attempts=CASE WHEN login_limits.expires_at>now() THEN LEAST(login_limits.attempts+1,500) ELSE 1 END,
     expires_at=CASE WHEN login_limits.expires_at>now() THEN login_limits.expires_at ELSE excluded.expires_at END
-    RETURNING scope,attempts`, [[hash('email:' + email), hash('ip:' + req.ip)]]);
-  if (limits.some(item => item.attempts > (item.scope === hash('email:' + email) ? 8 : 60))) {
-    throw new HttpError(429, 'Muitas tentativas. Aguarde 15 minutos.');
+    RETURNING scope,attempts`, [scopes]);
+  if (limits.some(item => item.attempts > (item.scope === emailScope ? 8 : 60))) {
+    throw new HttpError(429, 'Muitas tentativas. Aguarde 15 minutos.', 'limite_tentativas');
   }
-  const [user] = await rows(`SELECT u.id,u.password_hash FROM users u WHERE u.email=$1 AND u.active
-    AND (u.role<>'resident' OR EXISTS(SELECT 1 FROM residents r JOIN leases l ON l.resident_id=r.id
-    WHERE r.user_id=u.id AND r.active AND l.ended_on IS NULL AND l.started_on <= (now() AT TIME ZONE 'America/Sao_Paulo')::date))`, [email]);
-  const bcryptHash = user && /^\$2[aby]\$\d{2}\$[.\/A-Za-z0-9]{53}$/.test(user.password_hash);
+  const [user] = await rows(`SELECT u.id,u.active,u.password_hash,${residentHasAccess} AS has_access
+    FROM users u WHERE u.email=$1`, [body.email]);
+  const eligible = user?.active && user.has_access;
+  const bcryptHash = eligible && /^\$2[aby]\$\d{2}\$[.\/A-Za-z0-9]{53}$/.test(user.password_hash);
   const valid = await bcrypt.compare(body.password, bcryptHash ? user.password_hash : dummyHash);
   if (!bcryptHash || !valid) {
-    if (user && !bcryptHash) console.warn('Login recusado pelo formato inválido do hash armazenado.');
-    throw new HttpError(401, 'E-mail ou senha inválidos.');
+    let reason='senha_divergente';
+    if (!user) reason='conta_ausente';
+    else if (!user.active) reason='conta_inativa';
+    else if (!user.has_access) reason='locacao_inativa';
+    else if (!bcryptHash) reason='hash_invalido';
+    throw new HttpError(401,'E-mail ou senha inválidos.',reason);
   }
+  await rows('DELETE FROM login_limits WHERE scope=$1', [emailScope]);
   await openSession(req, res, user.id);
-  await rows('DELETE FROM login_limits WHERE scope=$1', [hash('email:' + email)]);
-  res.json({ ok: true });
+  res.json({ok:true});
 }
