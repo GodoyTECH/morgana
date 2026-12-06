@@ -24,6 +24,7 @@ async function authorize(req, change = false) {
   const kind = z.enum(['property','listing','ticket']).parse(req.params.kind);
   const id = identifier.parse(req.params.id);
   const [table,fk,parent,permission] = types[kind];
+  if (req.user.role==='caretaker' && kind!=='ticket') throw new HttpError(403,'Acesso restrito às fotos de manutenção.');
   if (req.user.role==='resident') {
     if (kind!=='ticket') throw new HttpError(404,'Registro não encontrado.');
     const resident = await activeResident(req.user.id);

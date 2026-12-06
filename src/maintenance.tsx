@@ -14,8 +14,8 @@ const formFields:Field[]=[
 ];
 export function NewTicket({resident,profile,onClose,saved}:{resident:boolean;profile?:RecordData;onClose:()=>void;saved:()=>void}) {
   const [created,setCreated]=useState<RecordData|null>(null),[file,setFile]=useState<File>(),[failure,setFailure]=useState('');
-  const staffList=useData<RecordData[]>(resident?'/resident':'/residents');
-  const fields=resident?formFields:[{key:'resident_id',label:'Morador e unidade',type:'select',options:(Array.isArray(staffList.data)?staffList.data:[]).filter(row=>row.active&&row.unit_name).map(row=>({value:row.id,label:row.name+' · '+row.unit_name})),required:true} as Field,...formFields];
+  const staffList=useData<RecordData[]>(resident?null:'/maintenance/occupants');
+  const fields=resident?formFields:[{key:'resident_id',label:'Morador e unidade',type:'select',options:(Array.isArray(staffList.data)?staffList.data:[]).filter(row=>row.unit_name).map(row=>({value:row.id,label:row.name+' · '+row.unit_name})),required:true} as Field,...formFields];
   return <Modal title={created?'Chamado registrado':'Novo chamado'} onClose={onClose}>
     {created?<><Success message={'Protocolo '+created.ticket.protocol+' registrado.'}/><ErrorNotice message={failure}/>{created.whatsapp?
       <><p>Confirme o envio no WhatsApp para avisar o zelador.</p><a className="btn primary" href={created.whatsapp} target="_blank" rel="noreferrer">Abrir WhatsApp <ExternalLink size={16}/></a></>:

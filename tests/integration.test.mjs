@@ -284,7 +284,7 @@ test('SQL do Neon e primeiro acesso pelo navegador em banco vazio',async()=>{
     await rows(sql);
     await migrate();
     const migrations=await rows('SELECT file FROM schema_migrations ORDER BY file');
-    assert.equal(migrations.length,3);
+    assert.equal(migrations.length,4);
     delete process.env.MORGANA_SETUP_TOKEN;
     await signIn.post('/api/setup').send(setup).expect(404);
     process.env.MORGANA_SETUP_TOKEN=token;
@@ -306,5 +306,77 @@ test('SQL do Neon e primeiro acesso pelo navegador em banco vazio',async()=>{
     process.env.DATABASE_URL=previousUrl;
     if(previousToken===undefined)delete process.env.MORGANA_SETUP_TOKEN;
     else process.env.MORGANA_SETUP_TOKEN=previousToken;
+  }
+});
+
+test('recupera hash inválido e valida os três acessos pela Function de produção',async()=>{
+  const {database,closeDatabase}=await import('../backend/db.mjs');
+  const {handler}=await import('../backend/functions/api.mjs');
+  await rows('CREATE DATABASE morgana_operational_setup');
+  await closeDatabase();
+  const beforeUrl=process.env.DATABASE_URL, beforeOrigin=process.env.APP_ORIGIN;
+  const isolated=new URL(beforeUrl);
+  isolated.pathname='/morgana_operational_setup';
+  process.env.DATABASE_URL=isolated.href;
+  process.env.APP_ORIGIN='https://morgana.example';
+  const headers={host:'morgana.example',origin:process.env.APP_ORIGIN,'content-type':'application/json'};
+  const call=(httpMethod,path,body,cookie)=>handler({
+    httpMethod,path:'/.netlify/functions/api/api'+path,
+    headers:{...headers,...(cookie&&{cookie})},body:body?JSON.stringify(body):undefined,requestContext:{}
+  },{});
+  const login=async(email,password)=>{
+    const response=await call('POST','/login',{email,password});
+    assert.equal(response.statusCode,200,email);
+    const cookie=response.multiValueHeaders?.['set-cookie']?.[0]||response.cookies?.[0]||response.headers?.['set-cookie'];
+    assert.match(cookie,/^__Host-morgana=/);
+    return cookie.split(';')[0];
+  };
+  try {
+    const files=['001_initial.sql','002_ticket_context.sql','003_payment_report_index.sql'];
+    await rows('CREATE TABLE schema_migrations (file text PRIMARY KEY, applied_at timestamptz DEFAULT now())');
+    for(const file of files){
+      await rows(await readFile(new URL('../database/migrations/'+file,import.meta.url),'utf8'));
+      await rows('INSERT INTO schema_migrations(file) VALUES($1)',[file]);
+    }
+    const email='gestao@morgana.example';
+    await rows("INSERT INTO users(name,email,password_hash,role) VALUES('Gestão',$1,'senha gravada em texto puro','admin')",[email]);
+    assert.equal((await call('POST','/login',{email,password:'senha gravada em texto puro'})).statusCode,401);
+
+    const sql=await readFile(new URL('../ACESSOS_NEON.sql',import.meta.url),'utf8');
+    const [...results]=await database().query(sql);
+    const access=Object.fromEntries(results.at(-1).rows.map(item=>[item.email,item.valor]));
+    assert.equal(Object.keys(access).length,3);
+    assert.equal((await call('POST','/auth/recuperar-gestao',{token:'a'.repeat(64),password})).statusCode,401);
+    assert.equal((await call('POST','/auth/recuperar-gestao',{token:access[email],password})).statusCode,200);
+    assert.equal((await call('POST','/auth/recuperar-gestao',{token:access[email],password})).statusCode,401);
+    const management=await login(email,password);
+    assert.equal((await call('GET','/dashboard',null,management)).statusCode,200);
+
+    const unlock=async name=>{
+      const loginEmail=name+'@morgana.example', temporary=access[loginEmail];
+      const cookie=await login(loginEmail,temporary);
+      const session=JSON.parse((await call('GET','/session',null,cookie)).body);
+      assert.equal(session.user.must_change_password,true);
+      assert.equal((await call('POST','/password',{current:temporary,password},cookie)).statusCode,200);
+      return cookie;
+    };
+    const worker=await unlock('zelador');
+    assert.equal((await call('GET','/maintenance/occupants',null,worker)).statusCode,200);
+    assert.equal((await call('GET','/tickets',null,worker)).statusCode,200);
+    assert.equal((await call('POST','/work/start',{},worker)).statusCode,201);
+    assert.equal((await call('POST','/work/stop',{},worker)).statusCode,200);
+    for(const path of ['/dashboard','/charges','/residents','/settings']){
+      assert.equal((await call('GET',path,null,worker)).statusCode,403,path);
+    }
+
+    const tenant=await unlock('moradora');
+    assert.equal((await call('GET','/resident',null,tenant)).statusCode,200);
+    assert.equal((await call('GET','/maintenance/occupants',null,tenant)).statusCode,403);
+    assert.equal((await call('GET','/dashboard',null,tenant)).statusCode,403);
+  } finally {
+    await closeDatabase();
+    process.env.DATABASE_URL=beforeUrl;
+    if(beforeOrigin===undefined)delete process.env.APP_ORIGIN;
+    else process.env.APP_ORIGIN=beforeOrigin;
   }
 });

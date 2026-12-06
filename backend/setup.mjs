@@ -29,3 +29,25 @@ export async function createFirstAdmin(req, res) {
   });
   res.status(201).json({ok:true});
 }
+
+export async function recoverManager(req, res) {
+  const input = z.object({token:z.string().trim().regex(/^[a-f0-9]{64}$/i),password}).parse(req.body);
+  const email = await transaction(async db => {
+    const [grant] = await rows(
+      'DELETE FROM management_recovery WHERE token_hash=$1 AND expires_at>now() RETURNING email',
+      [hash(input.token.toLowerCase())], db
+    );
+    if (!grant) throw new HttpError(401,'Código inválido, expirado ou emitido em outro banco. Gere um novo no Neon.');
+    const passwordHash = await hashPassword(input.password);
+    const [user] = await rows(`INSERT INTO users(name,email,password_hash,role,active)
+      VALUES('Gestão',lower($1),$2,'admin',true)
+      ON CONFLICT(email) DO UPDATE SET password_hash=excluded.password_hash,active=true,must_change_password=false
+      WHERE users.role='admin' RETURNING id,email`, [grant.email,passwordHash],db);
+    if (!user) throw new HttpError(409,'O e-mail escolhido pertence a outro perfil. Escolha um e-mail de gestão no SQL.');
+    await rows('DELETE FROM sessions WHERE user_id=$1',[user.id],db);
+    await rows('DELETE FROM login_limits WHERE scope=$1',[hash('email:'+user.email)],db);
+    await audit(db,user.id,'recover-manager','users',user.id);
+    return user.email;
+  });
+  res.json({email});
+}

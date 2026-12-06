@@ -36,15 +36,15 @@ export function Settings({user}:{user:User}) {
         {key==='work'&&<Info>O percentual restante é reservado ao pagamento pessoal. Sessões e dias anteriores preservam as configurações registradas.</Info>}
       </section>)}
       {writable&&<div className="form-actions"><button className="btn primary" disabled={busy}>{busy?'Salvando…':'Salvar configurações'}</button></div>}</form>
-      <section className="card panel"><div className="panel-header"><div><h2>Contas da proprietária</h2><p>Acesso independente ao painel</p></div>{user.role==='admin'&&<button className="btn secondary" onClick={()=>setEdit({})}><Plus size={17}/> Nova conta</button>}</div>
-        <DataTable items={source.data.users} columns={[{label:'Nome',key:'name'},{label:'E-mail',key:'email'},{label:'Acesso',render:x=>x.permissions.length?x.permissions.length+' permissões adicionais':'Consulta e descontos'}]}
+      <section className="card panel"><div className="panel-header"><div><h2>Contas da equipe</h2><p>Acessos de operação e gestão</p></div>{user.role==='admin'&&<button className="btn secondary" onClick={()=>setEdit({})}><Plus size={17}/> Nova conta</button>}</div>
+        <DataTable items={source.data.users} columns={[{label:'Nome',key:'name'},{label:'E-mail',key:'email'},{label:'Acesso',render:x=>x.role==='caretaker'?'Zelador':x.permissions.length?x.permissions.length+' permissões adicionais':'Consulta e descontos'}]}
           actions={user.role==='admin'?row=><button className="btn small secondary" onClick={()=>setEdit(row)}><ShieldCheck size={16}/> Gerenciar</button>:undefined}/></section>
     </>}
     <section className="card panel"><div className="panel-header"><div><h2>Minha senha</h2><p>Atualize sua credencial de acesso</p></div><KeyRound size={19}/></div><ChangePassword onDone={()=>setMessage('Senha atualizada.')}/></section>
-    {edit&&<Modal title={edit.id?'Gerenciar conta':'Nova conta da proprietária'} onClose={()=>setEdit(null)}><Form
-      fields={edit.id?[...permissions.map(item=>({...item,type:'checkbox' as const})),{key:'password',label:'Nova senha temporária (opcional)',type:'password'}]:[
+    {edit&&<Modal title={edit.id?'Gerenciar conta':'Nova conta de zelador'} onClose={()=>setEdit(null)}><Form
+      fields={edit.id?[...(edit.role==='owner'?permissions.map(item=>({...item,type:'checkbox' as const})):[]),{key:'password',label:'Nova senha temporária (opcional)',type:'password'}]:[
         {key:'name',label:'Nome',required:true},{key:'email',label:'E-mail',type:'email',required:true},{key:'password',label:'Senha temporária (mín. 12 caracteres)',type:'password',required:true}]}
       initial={edit.id?Object.fromEntries((edit.permissions as string[]).map(key=>[key,true])):edit}
-      onSave={async value=>{await api('/accounts'+(edit.id?'/'+edit.id:''),edit.id?'PATCH':'POST',edit.id?{permissions:permissions.filter(item=>value[item.key]).map(item=>item.key),password:value.password||undefined}:value);setEdit(null);source.reload();setMessage('Conta atualizada.');}}/></Modal>}
+      onSave={async value=>{await api('/accounts'+(edit.id?'/'+edit.id:''),edit.id?'PATCH':'POST',edit.id?{permissions:permissions.filter(item=>value[item.key]).map(item=>item.key),password:value.password||undefined}:{...value,role:'caretaker'});setEdit(null);source.reload();setMessage('Conta atualizada.');}}/></Modal>}
   </>;
 }

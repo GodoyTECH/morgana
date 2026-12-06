@@ -9,7 +9,7 @@ import './visual.css';
 import { api, dateLabel, initials } from './services';
 import { Brand, Empty, ErrorNotice, Form, Loading, Modal, type RecordData, type User, useData } from './ui';
 import { Dashboard } from './dashboard';
-import { FirstAccess } from './setup';
+import { FirstAccess, ManagementRecovery } from './setup';
 import { Leases, Records, Rentals } from './records';
 import { Maintenance, ResidentPortal } from './maintenance';
 import { Reports, Work } from './work';
@@ -22,12 +22,13 @@ const adminNav=[
   {title:'Sistema',items:[['/configuracoes','Configurações',Settings2]]}
 ] as const;
 const residentNav=[{title:'Meu portal',items:[['/portal','Minha unidade',Home],['/portal/suporte','Meu suporte',Wrench]]}] as const;
-const roleLabel={admin:'Administração',owner:'Proprietária',resident:'Morador'};
+const caretakerNav=[{title:'Operação',items:[adminNav[1].items[0],adminNav[1].items[1],adminNav[1].items[2]]}] as const;
+const roleLabel={admin:'Gestão',owner:'Proprietária',caretaker:'Zelador',resident:'Morador'};
 type Session={user:User|null;demo:boolean};
 
 function Login({demo,onLogin,go}:{demo:boolean;onLogin:()=>void;go:(path:string)=>void}) {
   const [error,setError]=useState(''),[busy,setBusy]=useState(false);
-  const demoAccounts=[['gestao','Administração'],['proprietaria','Proprietária'],['moradora','Moradora']];
+  const demoAccounts=[['gestao','Administração'],['zelador','Zelador'],['moradora','Moradora']];
   async function demoLogin(account:string){
     setError('');setBusy(true);
     try{await api('/login','POST',{email:account+'@morgana.example',password:'MorganaDemo2026!'});go('/');onLogin();}catch(failure){setError((failure as Error).message);}finally{setBusy(false);}
@@ -38,7 +39,7 @@ function Login({demo,onLogin,go}:{demo:boolean;onLogin:()=>void;go:(path:string)
       <Form fields={[{key:'email',type:'email',label:'E-mail',required:true,wide:true},{key:'password',type:'password',label:'Senha',required:true,wide:true}]} button="Entrar" onSave={async values=>{await api('/login','POST',values);go('/');onLogin();}}/>
       {demo&&<div className="demo-login"><p>Ambiente demonstrativo</p><div>{demoAccounts.map(([account,label])=><button key={account} className="btn secondary" disabled={busy} onClick={()=>demoLogin(account)}>{label} <ArrowRight size={14}/></button>)}</div><ErrorNotice message={error}/></div>}
       {!demo&&<div className="demo-login"><a className="btn secondary" href="/demo">Entrar na demonstração <ArrowRight size={16}/></a></div>}
-      <a className="login-privacy" href="/privacidade">Política de privacidade</a>
+      <div className="toolbar"><a className="login-privacy" href="/privacidade">Política de privacidade</a>{!demo&&<a className="login-privacy" href="/recuperar-gestao">Recuperar acesso da gestão</a>}</div>
     </div></section>
   </main>;
 }
@@ -69,8 +70,11 @@ function App(){
   if(!user)return <Login demo={session.data.demo} onLogin={session.reload} go={go}/>;
   if(user.must_change_password)return <main className="bootstrap"><Brand/><section className="card panel"><h1>Troque sua senha temporária</h1><p>Defina uma senha para acessar a plataforma.</p><ChangePassword onDone={session.reload}/><button className="text-button" onClick={async()=>{await api('/logout','POST');session.reload();}}>Sair</button></section></main>;
   const resident=user.role==='resident';
-  const nav=resident?residentNav:adminNav;
-  const current=resident?(path==='/portal/suporte'?path:'/portal'):path==='/entrar'?'/':path;
+  const caretaker=user.role==='caretaker';
+  const nav=resident?residentNav:caretaker?caretakerNav:adminNav;
+  const current=resident?(path==='/portal/suporte'?path:'/portal'):
+    caretaker?(caretakerNav[0].items.some(([route])=>path===route)?path:'/manutencao'):
+    path==='/entrar'?'/':path;
   const label=nav.flatMap(group=>group.items.map(([p,l])=>({p,l}))).find(item=>item.p===current)?.l||'Painel';
   const query=new URLSearchParams(location.split('?')[1]);
   let content:React.ReactNode;
@@ -93,7 +97,7 @@ function App(){
   async function logout(){
     try{await api('/logout','POST');go('/entrar');session.reload();setAccount(false);}catch(failure){setError((failure as Error).message);}
   }
-  const quick=resident?[residentNav[0].items[0],residentNav[0].items[1]]:[adminNav[0].items[0],adminNav[0].items[1],adminNav[1].items[0],adminNav[1].items[1]];
+  const quick=resident?[residentNav[0].items[0],residentNav[0].items[1]]:caretaker?caretakerNav[0].items:[adminNav[0].items[0],adminNav[0].items[1],adminNav[1].items[0],adminNav[1].items[1]];
   return <div className="app-shell">
     {menu&&<button className="drawer-backdrop" aria-label="Fechar menu" onClick={()=>setMenu(false)}/>}
     <aside className={'sidebar '+(menu?'drawer-open':'')}><div className="sidebar-brand"><Brand/><button className="icon-btn mobile-close" onClick={()=>setMenu(false)} aria-label="Fechar navegação"><X size={20}/></button></div>
@@ -101,9 +105,9 @@ function App(){
       <div className="sidebar-footer"><a className="public-shortcut" href="/vitrine" target="_blank" rel="noreferrer"><Globe2 size={17}/> Vitrine pública <ArrowUpRight size={14}/></a>
       <button className="sidebar-account" onClick={()=>setAccount(true)}><span className="avatar">{initials(user.name)}</span><span><b>{user.name}</b><small>{roleLabel[user.role]}</small></span><ChevronRight size={16}/></button></div>
     </aside>
-    <div className="workspace"><header className="topbar"><div className="breadcrumb"><button className="icon-btn mobile-menu" aria-label="Abrir menu" onClick={()=>setMenu(true)}><Menu size={22}/></button><span>{resident?'Portal do morador':'Painel de gestão'}</span><ChevronRight size={14}/><b>{label}</b></div>
+    <div className="workspace"><header className="topbar"><div className="breadcrumb"><button className="icon-btn mobile-menu" aria-label="Abrir menu" onClick={()=>setMenu(true)}><Menu size={22}/></button><span>{resident?'Portal do morador':caretaker?'Painel do zelador':'Painel de gestão'}</span><ChevronRight size={14}/><b>{label}</b></div>
       <div className="top-actions">{session.data.demo&&<span className="demo-tag"><i/> Demonstração</span>}<a className="icon-btn help-icon" href="/privacidade" aria-label="Privacidade e ajuda"><CircleHelp size={20}/></a>
-        {!resident&&<button className="icon-btn bell" aria-label="Notificações" onClick={()=>setAlerts(true)}><Bell size={20}/></button>}
+        {!resident&&!caretaker&&<button className="icon-btn bell" aria-label="Notificações" onClick={()=>setAlerts(true)}><Bell size={20}/></button>}
         <button className="icon-btn top-avatar" aria-label="Minha conta" onClick={()=>setAccount(true)}><span className="avatar">{initials(user.name)}</span></button>
       </div>
     </header><main className="content">{content}</main></div>
@@ -119,6 +123,7 @@ function PublicDemo() {
 }
 const entryPath=window.location.pathname.replace(/\/$/,'');
 createRoot(document.getElementById('root')!).render(
-  entryPath==='/demo'?<PublicDemo/>:entryPath==='/configurar-acesso'?<FirstAccess/>:<App/>
+  entryPath==='/demo'?<PublicDemo/>:entryPath==='/configurar-acesso'?<FirstAccess/>:
+  entryPath==='/recuperar-gestao'?<ManagementRecovery/>:<App/>
 );
 if(import.meta.env.PROD&&'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(()=>undefined);

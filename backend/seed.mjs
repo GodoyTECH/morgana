@@ -10,10 +10,16 @@ export async function seed() {
   if(process.env.MORGANA_DEMO!=='1' || process.env.NODE_ENV==='production') throw new Error('Carga exclusiva de demonstração.');
   await transaction(async db=>{
     await rows('SELECT pg_advisory_xact_lock(47512312)',[],db);
-    if((await rows('SELECT id FROM users LIMIT 1',[],db)).length) return;
+    if((await rows('SELECT id FROM users LIMIT 1',[],db)).length) {
+      const [existing]=await rows("SELECT id FROM users WHERE email='zelador@morgana.example'",[],db);
+      if(!existing) await saveRecord(db,'users',{name:'Zelador Demo',email:'zelador@morgana.example',
+        password_hash:await hashPassword(demoPassword),role:'caretaker'});
+      return;
+    }
     const password_hash=await hashPassword(demoPassword);
     const make=(table,data)=>saveRecord(db,table,data,null);
     const admin=await make('users',{name:'Mariana Costa',email:'gestao@morgana.example',password_hash,role:'admin'});
+    await make('users',{name:'Zelador Demo',email:'zelador@morgana.example',password_hash,role:'caretaker'});
     await make('users',{name:'Helena Ribeiro',email:'proprietaria@morgana.example',password_hash,role:'owner'});
     const tenant=await make('users',{name:'Beatriz Almeida',email:'moradora@morgana.example',password_hash,role:'resident'});
     const other=await make('users',{name:'Rafael Santos',email:'rafael@morgana.example',password_hash,role:'resident'});

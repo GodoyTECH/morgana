@@ -56,10 +56,21 @@ export function signedIn(req, _res, next) {
   next();
 }
 export function canWrite(user, permission) {
-  return user.role === 'admin' || (user.role === 'owner' && permission && user.permissions.includes(permission));
+  return user.role === 'admin' ||
+    (user.role === 'caretaker' && permission === 'manage_maintenance') ||
+    (user.role === 'owner' && permission && user.permissions.includes(permission));
 }
+const operations = new Set(['/tickets','/work','/work/start','/work/stop']);
 export function staff(req, _res, next) {
-  if (req.user.role === 'resident') throw new HttpError(403, 'Acesso restrito à administração.');
+  const path = req.path.replace(/\/$/,'');
+  const ticketUpdate = req.method==='PATCH' && /^\/tickets\/[^/]+$/.test(path);
+  if (req.user.role === 'resident' || (req.user.role==='caretaker' && !operations.has(path) && !ticketUpdate)) {
+    throw new HttpError(403, 'Acesso restrito à administração.');
+  }
+  next();
+}
+export function workCheckpoint(req, _res, next) {
+  if (!['admin','caretaker'].includes(req.user.role)) throw new HttpError(403,'Sua conta não pode registrar horas.');
   next();
 }
 export const write = permission => (req, _res, next) => {
@@ -81,8 +92,12 @@ export async function authenticate(req, res) {
   const [user] = await rows(`SELECT u.id,u.password_hash FROM users u WHERE u.email=$1 AND u.active
     AND (u.role<>'resident' OR EXISTS(SELECT 1 FROM residents r JOIN leases l ON l.resident_id=r.id
     WHERE r.user_id=u.id AND r.active AND l.ended_on IS NULL AND l.started_on <= (now() AT TIME ZONE 'America/Sao_Paulo')::date))`, [email]);
-  const valid = await bcrypt.compare(body.password, user?.password_hash || dummyHash);
-  if (!user || !valid) throw new HttpError(401, 'E-mail ou senha inválidos.');
+  const bcryptHash = user && /^\$2[aby]\$\d{2}\$[.\/A-Za-z0-9]{53}$/.test(user.password_hash);
+  const valid = await bcrypt.compare(body.password, bcryptHash ? user.password_hash : dummyHash);
+  if (!bcryptHash || !valid) {
+    if (user && !bcryptHash) console.warn('Login recusado pelo formato inválido do hash armazenado.');
+    throw new HttpError(401, 'E-mail ou senha inválidos.');
+  }
   await openSession(req, res, user.id);
   await rows('DELETE FROM login_limits WHERE scope=$1', [hash('email:' + email)]);
   res.json({ ok: true });

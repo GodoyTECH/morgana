@@ -69,3 +69,11 @@ Cadastre PIX, contatos, WhatsApp e valor por hora em **Configurações**. Crie a
 4. Se houver 503 no status, confira o valor e o escopo de `DATABASE_URL`, aplique as migrações pendentes e consulte os logs da Function **api**. Se apenas alterações e login derem 403, confirme que a origem visitada coincide com `APP_ORIGIN`.
 
 Para domínio próprio, atualize `APP_ORIGIN` para o domínio canônico de produção. Use um banco e um bucket isolados para homologação. Programe a retenção e teste a restauração do banco e das fotos em um ambiente separado antes de cadastrar dados reais.
+
+## Recuperar a gestão e testar três perfis
+
+Com o esquema inicial do Morgana instalado, copie [ACESSOS_NEON.sql](ACESSOS_NEON.sql) no SQL Editor da mesma branch e banco configurados no Netlify. Ele aplica a migração 004 se necessário e retorna um código de uso único para `gestao@morgana.example` e novas senhas temporárias para `zelador@morgana.example` e `moradora@morgana.example`. Guarde o resultado em privado. O script preserva as locações existentes e cria uma unidade fictícia quando a moradora demo não tem locação aberta. Execute-o somente quando quiser testar contas demo e redefinir as credenciais desses dois e-mails.
+
+Em [Recuperar acesso da gestão](https://morganakitnets.netlify.app/recuperar-gestao), use o código de 64 caracteres da linha da gestão em até 30 minutos. Defina uma senha própria. O código perde a validade após o uso e o site revoga as sessões antigas. Se aparecer **código inválido ou expirado** com um código novo, confira o projeto, branch e banco da URL da Function. As senhas temporárias do Zelador e da Moradora são usadas diretamente no login e exigem troca no primeiro acesso.
+
+Gestão e proprietária compartilham o painel de gestão. Para o uso regular, crie a conta de Zelador em **Configurações → Contas da equipe** e vincule a conta de Morador ao cadastro em **Moradores**. O Zelador trabalha na manutenção, no cronômetro e no calendário, com consulta às próprias horas. O Morador consulta somente a unidade vinculada.

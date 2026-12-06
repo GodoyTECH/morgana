@@ -182,6 +182,20 @@ CREATE INDEX rental_payments_paid_on_idx ON rental_payments(paid_on);
 $migration_2$;
     INSERT INTO schema_migrations (file) VALUES ('003_payment_report_index.sql');
   END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM schema_migrations WHERE file = '004_operational_access.sql') THEN
+    EXECUTE $migration_3$
+INSERT INTO roles (name) VALUES ('caretaker');
+
+CREATE TABLE management_recovery (
+  id boolean PRIMARY KEY DEFAULT true CHECK (id),
+  token_hash text NOT NULL CHECK (length(token_hash) = 64),
+  email text NOT NULL,
+  expires_at timestamptz NOT NULL
+);
+$migration_3$;
+    INSERT INTO schema_migrations (file) VALUES ('004_operational_access.sql');
+  END IF;
 END
 $morgana_migrations$;
 

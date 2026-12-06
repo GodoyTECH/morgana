@@ -3,11 +3,11 @@ import helmet from 'helmet';
 import bcrypt from 'bcryptjs';
 import { z, ZodError } from 'zod';
 import { rows, transaction } from './db.mjs';
-import { HttpError, identifier, authenticate, readSession, closeSession, signedIn, staff, write, hashPassword, canWrite, protectOrigin, isProduction } from './security.mjs';
+import { HttpError, identifier, authenticate, readSession, closeSession, signedIn, staff, write, hashPassword, canWrite, protectOrigin, isProduction, workCheckpoint } from './security.mjs';
 import { schemas, selectors, saveRecord, first, audit, localDate, shiftDays, cents, charges, activeResident, tickets, publicListings, workReport, day, dueDay, short, optional, money, phone, email, categories, ticketStates } from './models.mjs';
 import { media, readPublicPhoto } from './media.mjs';
 import { publicDemo } from './public-demo.mjs';
-import { createFirstAdmin } from './setup.mjs';
+import { createFirstAdmin, recoverManager } from './setup.mjs';
 
 export const app = express();
 app.disable('x-powered-by');
@@ -29,6 +29,7 @@ api.get('/public/listings',async (req,res) => {
 });
 api.get('/public/photos/:id',readPublicPhoto);
 api.post('/setup',createFirstAdmin);
+api.post('/auth/recuperar-gestao',recoverManager);
 api.post('/login',authenticate);
 api.use(readSession);
 api.get('/session',(req,res)=>res.json({user:req.user||null,demo:!isProduction(req)&&process.env.MORGANA_DEMO==='1'}));
@@ -88,6 +89,11 @@ async function ticketEvent(db,id,actor,message) {
   await audit(db,actor,'ticket-update','maintenance_tickets',id,{message});
 }
 
+api.get('/maintenance/occupants',write('manage_maintenance'),async (_req,res)=>{
+  res.json(await rows(`SELECT r.id,r.name,u.name AS unit_name FROM residents r
+    JOIN leases l ON l.resident_id=r.id JOIN units u ON u.id=l.unit_id
+    WHERE r.active AND l.ended_on IS NULL AND l.started_on<=${workDateSql} ORDER BY r.name`));
+});
 api.use(staff);
 for(const [table,schema] of Object.entries(schemas)) {
   api.get('/'+table,async (_req,res)=>res.json(await rows(selectors[table])));
@@ -250,10 +256,11 @@ api.get('/work',async(req,res)=>{
   const today=localDate();
   const query=z.object({from:day.default(today.slice(0,8)+'01'),to:day.default(today),user_id:identifier.optional()}).parse(req.query);
   if(query.from>query.to || Date.parse(query.to)-Date.parse(query.from)>366*86400000) throw new HttpError(400,'Selecione um período de até um ano.');
+  const worker = req.user.role==='caretaker'?req.user.id:query.user_id;
   const [days,[active],workers,[settings]]=await Promise.all([
-    workReport(query.from,query.to,query.user_id),
+    workReport(query.from,query.to,worker),
     rows('SELECT * FROM work_sessions WHERE user_id=$1 AND ended_at IS NULL',[req.user.id]),
-    rows("SELECT id,name FROM users WHERE role='admin' ORDER BY name"),
+    rows("SELECT id,name FROM users WHERE role IN ('admin','caretaker') AND ($1::uuid IS NULL OR id=$1) ORDER BY name",[req.user.role==='caretaker'?req.user.id:null]),
     rows('SELECT hourly_rate,rent_percent FROM work_settings')
   ]);
   res.json({days,active:active||null,workers,settings,today,serverTime:new Date().toISOString()});
@@ -262,7 +269,7 @@ async function ensureWorkDay(db,user,date) {
   await rows(`INSERT INTO work_days(user_id,work_date,rent_percent)
     SELECT $1,$2,rent_percent FROM work_settings ON CONFLICT DO NOTHING`,[user,date],db);
 }
-api.post('/work/start',write(),async (req,res)=>{
+api.post('/work/start',workCheckpoint,async (req,res)=>{
   const user=req.user.id;
   const today=localDate();
   result(res,await transaction(async db=>{
@@ -273,7 +280,7 @@ api.post('/work/start',write(),async (req,res)=>{
     return entry;
   }));
 });
-api.post('/work/stop',write(),async (req,res)=>{
+api.post('/work/stop',workCheckpoint,async (req,res)=>{
   res.json(await transaction(async db=>{
     const entry=first(await rows('UPDATE work_sessions SET ended_at=now() WHERE user_id=$1 AND ended_at IS NULL RETURNING *',[req.user.id],db),'Nenhuma sessão em andamento.');
     await audit(db,req.user.id,'stop','work_sessions',entry.id);
@@ -286,7 +293,7 @@ const persistDiscount=async(req,res)=>{
   const input=discount.parse(req.body);
   res.status(id?200:201).json(await transaction(async db=>{
     const previous=id?first(await rows('SELECT amount,reason,notes,work_date,user_id FROM work_discounts WHERE id=$1 AND deleted_at IS NULL FOR UPDATE',[id],db)):null;
-    first(await rows("SELECT id FROM users WHERE role='admin' AND id=$1",[input.user_id],db),'Zelador não encontrado.');
+    first(await rows("SELECT id FROM users WHERE role IN ('admin','caretaker') AND id=$1",[input.user_id],db),'Zelador não encontrado.');
     await ensureWorkDay(db,input.user_id,input.work_date);
     const entry=await saveRecord(db,'work_discounts',{...input,...(id?{}:{created_by:req.user.id})},id);
     await audit(db,req.user.id,id?'update':'create','work_discounts',entry.id,{previous,next:input});
@@ -307,7 +314,7 @@ api.delete('/discounts/:id',async (req,res)=>{
 api.get('/settings',async (_req,res)=>{
   const [[contact],[pix],[work],users]=await Promise.all([rows('SELECT * FROM app_settings'),rows('SELECT * FROM pix_settings'),rows('SELECT * FROM work_settings'),
     rows(`SELECT u.id,u.name,u.email,u.role,ARRAY(SELECT permission FROM user_permissions WHERE user_id=u.id) AS permissions
-      FROM users u WHERE u.role='owner' ORDER BY u.name`)]);
+      FROM users u WHERE u.role IN ('owner','caretaker') ORDER BY u.name`)]);
   res.json({contact,pix,work,users});
 });
 api.put('/settings',write('manage_settings'),async(req,res)=>{
@@ -324,11 +331,11 @@ api.put('/settings',write('manage_settings'),async(req,res)=>{
   res.json({ok:true});
 });
 api.post('/accounts',write(),async(req,res)=>{
-  const input=z.object({name:short(),email:z.email(),password:z.string()}).parse(req.body);
+  const input=z.object({name:short(),email:z.email(),password:z.string(),role:z.enum(['owner','caretaker']).default('owner')}).parse(req.body);
   const password_hash=await hashPassword(input.password);
   result(res,await transaction(async db=>{
-    const user=await saveRecord(db,'users',{name:input.name,email:input.email.toLowerCase(),password_hash,role:'owner',must_change_password:true});
-    await audit(db,req.user.id,'create-owner','users',user.id);
+    const user=await saveRecord(db,'users',{name:input.name,email:input.email.toLowerCase(),password_hash,role:input.role,must_change_password:true});
+    await audit(db,req.user.id,'create-staff','users',user.id);
     return {id:user.id};
   }));
 });
@@ -337,14 +344,14 @@ api.patch('/accounts/:id',write(),async(req,res)=>{
   const input=z.object({permissions:z.array(z.enum(['manage_settings','manage_rentals','manage_maintenance'])).max(3),password:z.string().optional()}).parse(req.body);
   const reset=input.password?await hashPassword(input.password):null;
   await transaction(async db=>{
-    first(await rows("SELECT id FROM users WHERE id=$1 AND role='owner' FOR UPDATE",[id],db));
+    const target=first(await rows("SELECT role FROM users WHERE id=$1 AND role IN ('owner','caretaker') FOR UPDATE",[id],db));
     await rows('DELETE FROM user_permissions WHERE user_id=$1',[id],db);
-    for(const permission of new Set(input.permissions)) await rows('INSERT INTO user_permissions VALUES($1,$2)',[id,permission],db);
+    for(const permission of new Set(target.role==='owner'?input.permissions:[])) await rows('INSERT INTO user_permissions VALUES($1,$2)',[id,permission],db);
     if(reset) {
       await rows('UPDATE users SET password_hash=$2,must_change_password=true WHERE id=$1',[id,reset],db);
       await rows('DELETE FROM sessions WHERE user_id=$1',[id],db);
     }
-    await audit(db,req.user.id,'update-owner','users',id,{permissions:input.permissions,reset:Boolean(reset)});
+    await audit(db,req.user.id,'update-staff','users',id,{permissions:input.permissions,reset:Boolean(reset)});
   });
   res.json({ok:true});
 });
