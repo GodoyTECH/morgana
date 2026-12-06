@@ -1,0 +1,26 @@
+import { useState } from 'react';
+import { api } from './services';
+import { Brand, Form, Success } from './ui';
+
+export function FirstAccess() {
+  const [created,setCreated]=useState(false);
+  return <main className="bootstrap">
+    <Brand/>
+    <section className="card panel">
+      <h1>Criar administrador</h1>
+      {created?<><Success message="Sua conta foi criada."/>
+        <p>Remova o código de instalação do Netlify e entre com o e-mail e a senha que você acabou de cadastrar.</p>
+        <a className="btn primary" href="/entrar">Ir para o login</a></>:
+        <><p>Use o código temporário que você salvou no Netlify para criar a primeira conta do Morgana.</p>
+          <Form fields={[
+            {key:'token',label:'Código de instalação',type:'password',required:true,wide:true},
+            {key:'name',label:'Nome',required:true,wide:true},
+            {key:'email',label:'E-mail',type:'email',required:true,wide:true},
+            {key:'password',label:'Senha da conta (mín. 12 caracteres)',type:'password',required:true,wide:true}
+          ]} button="Criar minha conta" onSave={async value=>{
+            await api('/setup','POST',value);
+            setCreated(true);
+          }}/></>}
+    </section>
+  </main>;
+}

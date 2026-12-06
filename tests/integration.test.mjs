@@ -260,3 +260,51 @@ test('Function entrega bytes intactos em fotografias públicas',async t=>{
     }
   }
 });
+
+test('SQL do Neon e primeiro acesso pelo navegador em banco vazio',async()=>{
+  const {editorFile,neonEditorSql}=await import('../scripts/export-neon-sql.mjs');
+  const {closeDatabase}=await import('../backend/db.mjs');
+  const {migrate}=await import('../backend/migrate.mjs');
+  const sql=await readFile(editorFile,'utf8');
+  assert.equal(sql,await neonEditorSql(),'Atualize NEON_SQL_EDITOR.sql após alterar as migrações.');
+  await rows('CREATE DATABASE morgana_web_setup');
+  await closeDatabase();
+
+  const previousUrl=process.env.DATABASE_URL;
+  const isolated=new URL(previousUrl);
+  isolated.pathname='/morgana_web_setup';
+  process.env.DATABASE_URL=isolated.href;
+  const token='morgana-browser-setup-test-only-8930';
+  const setup={token,name:'Administração',email:'admin@example.test',password:'SenhaDeTesteDiferente2026!'};
+  const signIn=request.agent(app);
+  const previousToken=process.env.MORGANA_SETUP_TOKEN;
+  try {
+    await rows(sql);
+    // Run the same file again, then run the normal migrator against the same history.
+    await rows(sql);
+    await migrate();
+    const migrations=await rows('SELECT file FROM schema_migrations ORDER BY file');
+    assert.equal(migrations.length,3);
+    delete process.env.MORGANA_SETUP_TOKEN;
+    await signIn.post('/api/setup').send(setup).expect(404);
+    process.env.MORGANA_SETUP_TOKEN=token;
+    await signIn.post('/api/setup').send({...setup,token:'token-incorreto-usado-apenas-no-teste'}).expect(403);
+    assert.deepEqual(await rows('SELECT id FROM users'),[]);
+    const claims=await Promise.all([
+      signIn.post('/api/setup').send(setup),
+      request(app).post('/api/setup').send({...setup,email:'segunda-conta@example.test'})
+    ]);
+    assert.deepEqual(claims.map(response=>response.status).sort(),[201,409]);
+    const email=claims[0].status===201?setup.email:'segunda-conta@example.test';
+    await signIn.post('/api/login').send({email,password:setup.password}).expect(200);
+    const dashboard=await signIn.get('/api/dashboard').expect(200);
+    assert.equal(dashboard.body.properties.length,0);
+    assert.equal((await rows("SELECT count(*)::int AS n FROM activity_logs WHERE action='setup-admin'"))[0].n,1);
+    await signIn.post('/api/setup').send(setup).expect(409);
+  } finally {
+    await closeDatabase();
+    process.env.DATABASE_URL=previousUrl;
+    if(previousToken===undefined)delete process.env.MORGANA_SETUP_TOKEN;
+    else process.env.MORGANA_SETUP_TOKEN=previousToken;
+  }
+});

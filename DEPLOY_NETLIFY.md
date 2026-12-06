@@ -28,6 +28,7 @@ Em **Project configuration → Environment variables**, adicione as variáveis a
 | --- | --- | --- |
 | `APP_ORIGIN` | `https://morganakitnets.netlify.app` | Obrigatória para alterações e login na gestão. Use a origem real, sem barra final. |
 | `DATABASE_URL` | URL do endpoint com pool do **Neon**, copiada do painel do banco | Obrigatória para contas e dados reais. Guarde como segredo. |
+| `MORGANA_SETUP_TOKEN` | Código aleatório de 32 a 128 caracteres sem espaços | Temporária. Cria a primeira conta pela tela de configuração. |
 | `SUPABASE_URL` | `https://<referencia-do-projeto>.supabase.co` | Obrigatória para fotos. Use a URL do projeto. |
 | `SUPABASE_BUCKET` | Nome do bucket privado criado por você, por exemplo `morgana-photos` | Obrigatória para fotos. O bucket precisa existir. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Chave de servidor `service_role` do mesmo projeto do Supabase | Obrigatória para fotos. Guarde como segredo. |
@@ -36,28 +37,29 @@ As três variáveis do Supabase são usadas juntas. O Supabase serve como armaze
 
 `PORT`, `LOCAL_STORAGE_DIR`, `DEMO_DB_PORT`, `MORGANA_DEMO` e `SERVE_BUILD` pertencem ao ambiente local. A demonstração pública pode ser aberta em [morganakitnets.netlify.app/demo](https://morganakitnets.netlify.app/demo). Nenhuma variável privada deve usar o prefixo `VITE_`.
 
-## Criar o banco e a primeira conta
+## Instalação pelo navegador
 
-1. No Neon, crie ou escolha o banco de produção. Obtenha uma conexão **direta** com TLS e permissão de migração. Consulte [NEON_SETUP.md](NEON_SETUP.md).
-2. Num terminal confiável, na raiz do repositório, rode `npm ci`. Crie um arquivo local `.env` com `DATABASE_URL` apontando para a conexão **direta**. O Git ignora esse arquivo.
-3. Rode `npm run migrate`. O migrador instala as tabelas e aplica somente as versões pendentes.
-4. Crie a conta inicial com uma senha exclusiva de pelo menos 12 caracteres. No Bash, use os comandos abaixo, trocando o e-mail pelo seu.
+### 1. Inicialize o banco no Neon
 
-```bash
-read -rs morgana_initial_password
-printf '%s' "$morgana_initial_password" | npm run create-user -- admin admin@exemplo.com "Administração"
-unset morgana_initial_password
-```
+No painel do Neon, abra o projeto e selecione a branch e o banco que o Morgana vai usar. Abra **SQL Editor**. No GitHub, abra [NEON_SQL_EDITOR.sql](NEON_SQL_EDITOR.sql), clique em **Raw** e copie o arquivo inteiro. Cole-o no editor do Neon e clique em **Run**.
 
-No PowerShell, uma opção é usar a entrada segura do terminal.
+A última consulta deve listar as migrações com seus nomes e datas. O script pula migrações já registradas. Use um banco dedicado ao Morgana. Se o editor indicar que já existem tabelas sem histórico, confirme a origem dessas tabelas antes de prosseguir.
 
-```powershell
-$MorganaPassword = Read-Host "Senha temporária do Morgana" -AsSecureString
-([System.Net.NetworkCredential]::new('', $MorganaPassword).Password) | npm.cmd run create-user -- admin admin@exemplo.com "Administração"
-Remove-Variable MorganaPassword
-```
+### 2. Prepare o Netlify
 
-A aplicação exige a troca da senha no primeiro acesso. Crie contas da proprietária em **Configurações** e contas de moradores nas fichas de **Moradores**.
+Adicione `DATABASE_URL`, com a conexão **com pool** do mesmo banco e branch do Neon, e `APP_ORIGIN=https://morganakitnets.netlify.app`. Gere também um código aleatório de pelo menos **32 caracteres sem espaços** com seu gerenciador de senhas. Salve esse valor como a variável secreta `MORGANA_SETUP_TOKEN`, no contexto **Production** e escopo **Functions**, quando disponível.
+
+Se for usar fotografias, no Supabase crie um bucket **privado** em **Storage**. Copie a URL do projeto, o nome do bucket e a chave de servidor legada `service_role` em **Project Settings → API Keys**. Use as variáveis `SUPABASE_URL`, `SUPABASE_BUCKET` e `SUPABASE_SERVICE_ROLE_KEY`. Os valores devem pertencer ao mesmo projeto.
+
+Faça um novo deploy no Netlify e abra [o status da API](https://morganakitnets.netlify.app/api/health). O resultado esperado é `{"status":"ok"}`.
+
+### 3. Crie seu login
+
+Abra [a página de configuração inicial](https://morganakitnets.netlify.app/configurar-acesso). Informe o código salvo no Netlify, seu nome, seu e-mail e uma senha exclusiva de pelo menos 12 caracteres. O código e a senha da conta têm finalidades distintas.
+
+Quando a conta for criada, remova `MORGANA_SETUP_TOKEN` no Netlify e faça um novo deploy. Entre na [tela de login](https://morganakitnets.netlify.app/) com o e-mail e a senha cadastrados. A criação pelo navegador se encerra assim que o banco tem um administrador.
+
+Cadastre PIX, contatos, WhatsApp e valor por hora em **Configurações**. Crie as contas da proprietária em **Configurações** e as dos moradores em **Moradores**.
 
 ## Validar a publicação
 

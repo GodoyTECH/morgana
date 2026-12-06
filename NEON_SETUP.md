@@ -1,5 +1,7 @@
 # Banco Neon
 
+Para instalar pelo navegador, copie [NEON_SQL_EDITOR.sql](NEON_SQL_EDITOR.sql) inteiro no SQL Editor do banco. Depois siga a [configuração no Netlify](DEPLOY_NETLIFY.md#instalação-pelo-navegador). As instruções de terminal abaixo documentam o fluxo de desenvolvimento.
+
 1. Crie um projeto PostgreSQL e uma branch exclusiva para homologação.
 2. Obtenha a URL com TLS do Neon. Use uma conexão direta com permissão para migrações e extensão `btree_gist`. Mantenha a verificação TLS usando `sslmode=verify-full` ou a configuração de confiança oficial do ambiente.
 3. Defina `DATABASE_URL` em um ambiente de administração confiável. Rode `npm ci` e `npm run migrate` na raiz.

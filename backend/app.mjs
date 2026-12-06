@@ -7,6 +7,7 @@ import { HttpError, identifier, authenticate, readSession, closeSession, signedI
 import { schemas, selectors, saveRecord, first, audit, localDate, shiftDays, cents, charges, activeResident, tickets, publicListings, workReport, day, dueDay, short, optional, money, phone, email, categories, ticketStates } from './models.mjs';
 import { media, readPublicPhoto } from './media.mjs';
 import { publicDemo } from './public-demo.mjs';
+import { createFirstAdmin } from './setup.mjs';
 
 export const app = express();
 app.disable('x-powered-by');
@@ -27,6 +28,7 @@ api.get('/public/listings',async (req,res) => {
   res.json({listings,contact,demo:!isProduction(req)&&process.env.MORGANA_DEMO==='1'});
 });
 api.get('/public/photos/:id',readPublicPhoto);
+api.post('/setup',createFirstAdmin);
 api.post('/login',authenticate);
 api.use(readSession);
 api.get('/session',(req,res)=>res.json({user:req.user||null,demo:!isProduction(req)&&process.env.MORGANA_DEMO==='1'}));

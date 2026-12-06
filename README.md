@@ -13,6 +13,10 @@ npm run demo
 
 Abra o aplicativo na porta 3000. A tela de login da demonstração oferece atalhos para Administração, Proprietária e Moradora. A vitrine fica em `/vitrine`. Imóveis, fotos, contas e valores de exemplo são carregados exclusivamente nesse modo, em um PostgreSQL local em `.morgana/`. A pasta é ignorada no Git. Use apenas dados simulados na demonstração.
 
+## Instalação no Netlify pelo navegador
+
+Use o [guia de implantação](DEPLOY_NETLIFY.md#instalação-pelo-navegador) para preparar o banco no Neon SQL Editor e criar a primeira conta de administração no site.
+
 ## Desenvolvimento com seu PostgreSQL
 
 1. Copie `.env.example` para `.env` e configure `DATABASE_URL`.

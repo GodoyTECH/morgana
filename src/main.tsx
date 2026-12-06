@@ -9,6 +9,7 @@ import './visual.css';
 import { api, dateLabel, initials } from './services';
 import { Brand, Empty, ErrorNotice, Form, Loading, Modal, type RecordData, type User, useData } from './ui';
 import { Dashboard } from './dashboard';
+import { FirstAccess } from './setup';
 import { Leases, Records, Rentals } from './records';
 import { Maintenance, ResidentPortal } from './maintenance';
 import { Reports, Work } from './work';
@@ -116,5 +117,8 @@ function PublicDemo() {
     <main className="content"><p className="notice">Demonstração · dados fictícios para consulta</p><Dashboard demo/></main>
   </div>;
 }
-createRoot(document.getElementById('root')!).render(window.location.pathname.replace(/\/$/,'')==='/demo'?<PublicDemo/>:<App/>);
+const entryPath=window.location.pathname.replace(/\/$/,'');
+createRoot(document.getElementById('root')!).render(
+  entryPath==='/demo'?<PublicDemo/>:entryPath==='/configurar-acesso'?<FirstAccess/>:<App/>
+);
 if(import.meta.env.PROD&&'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(()=>undefined);
