@@ -1,6 +1,8 @@
+import { apiUrl } from './app-profile';
+
 export async function api<T = unknown>(path: string, method = 'GET', data?: unknown): Promise<T> {
   const multipart = data instanceof FormData;
-  const response = await fetch('/api' + path, {
+  const response = await fetch(apiUrl(path), {
     method, credentials:'same-origin',
     headers: method==='GET' || multipart ? {} : {'Content-Type':'application/json'},
     body: method==='GET' ? undefined : multipart ? data : JSON.stringify(data ?? {}),

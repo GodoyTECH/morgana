@@ -1,3 +1,4 @@
+import { appUrl } from './app-profile';
 import { useEffect, useState } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight, Clock3, Copy, Download, Play, Plus, Square, Trash2 } from 'lucide-react';
 import { api, addDays, brl, copy, csv, dateLabel, dayKey, duration, hour, periodLabel } from './services';
@@ -140,7 +141,7 @@ export function Reports() {
     <section className="card panel"><div className="panel-header"><div><h2>{type==='Financeiro'?'Aluguéis no período':'Manutenções no período'}</h2><p>{entries.length} registros</p></div></div>
       <DataTable items={entries} columns={type==='Financeiro'?[
         {label:'Morador',key:'resident_name'},{label:'Vencimento',render:x=>dateLabel(x.due_on)},{label:'Previsto',render:x=>brl(x.total)},{label:'Pago',render:x=>brl(x.paid)},{label:'Saldo',render:x=>brl(x.balance)},{label:'Situação',render:x=><Badge value={x.status}/>}
-      ]:[{label:'Protocolo',key:'protocol'},{label:'Categoria',key:'category'},{label:'Abertura',render:x=>dateLabel(x.created_at)},{label:'Conclusão',render:x=>dateLabel(x.closed_at)},{label:'Serviço',key:'resolution'},{label:'Tempo de atendimento',render:x=>x.started_at&&x.closed_at?duration((Date.parse(x.closed_at)-Date.parse(x.started_at))/1000):'—'},{label:'Situação',render:x=><Badge value={x.status}/>}]} actions={type==='Manutenção'?row=><a className="btn small secondary" href={'/manutencao?chamado='+row.id}>Ver serviço e fotos</a>:undefined}/></section>
+      ]:[{label:'Protocolo',key:'protocol'},{label:'Categoria',key:'category'},{label:'Abertura',render:x=>dateLabel(x.created_at)},{label:'Conclusão',render:x=>dateLabel(x.closed_at)},{label:'Serviço',key:'resolution'},{label:'Tempo de atendimento',render:x=>x.started_at&&x.closed_at?duration((Date.parse(x.closed_at)-Date.parse(x.started_at))/1000):'—'},{label:'Situação',render:x=><Badge value={x.status}/>}]} actions={type==='Manutenção'?row=><a className="btn small secondary" href={appUrl('/manutencao?chamado='+row.id)}>Ver serviço e fotos</a>:undefined}/></section>
     {type==='Financeiro'&&<section className="card panel"><div className="panel-header"><div><h2>Recebimentos no período</h2><p>Pagamentos pela data em que foram recebidos.</p></div></div>
       <DataTable items={receipts} columns={[{label:'Recebimento',render:x=>dateLabel(x.paid_on)},{label:'Morador',key:'resident_name'},{label:'Unidade',render:x=>x.property_name+' · '+x.unit_name},{label:'Valor',render:x=>brl(x.amount)}]}/>
     </section>}</>}

@@ -1,3 +1,4 @@
+import { apiUrl } from './app-profile';
 import { useState } from 'react';
 import { ArrowUpRight, Building2, Camera, DoorOpen, ImagePlus, KeyRound, Plus, Search, Trash2 } from 'lucide-react';
 import { api, brl, dateLabel, dayKey, initials } from './services';
@@ -52,7 +53,7 @@ export function MediaGallery({kind,id,editable,phase,resident=false}:{kind:strin
     } finally {setBusy(false);}
   }
   return <section className="media-gallery"><h3><Camera size={17}/> Fotografias</h3><ErrorNotice message={error||failure}/><Success message={message}/>
-    {data?.length?<div className="photo-grid">{data.map(photo=><div key={photo.id}><a href={'/api'+path+'/'+photo.id} target="_blank" rel="noreferrer"><img src={'/api'+path+'/'+photo.id} alt={photo.phase||'Fotografia cadastrada'}/></a>{photo.phase&&<small>{photo.phase}</small>}
+    {data?.length?<div className="photo-grid">{data.map(photo=><div key={photo.id}><a href={apiUrl(path+'/'+photo.id)} target="_blank" rel="noreferrer"><img src={apiUrl(path+'/'+photo.id)} alt={photo.phase||'Fotografia cadastrada'}/></a>{photo.phase&&<small>{photo.phase}</small>}
       {editable&&!resident&&<div className="photo-controls"><label>Ordem <input aria-label="Ordem da foto" type="number" min={0} max={1000} defaultValue={photo.position} disabled={busy} onBlur={event=>{const position=Number(event.target.value);if(position!==photo.position)void action(()=>api(path+'/'+photo.id,'PATCH',{position}),'Ordem atualizada.');}}/></label>
         {kind!=='ticket'&&<button className="icon-btn" title="Excluir fotografia" aria-label="Excluir fotografia" disabled={busy} onClick={()=>{if(window.confirm('Excluir esta fotografia?'))void action(()=>api(path+'/'+photo.id,'DELETE'),'Fotografia excluída.');}}><Trash2 size={16}/></button>}</div>}</div>)}</div>:data&&<p className="muted">Nenhuma fotografia anexada.</p>}
     {editable&&<form className="photo-upload" onSubmit={event=>{event.preventDefault();void uploadPhotos(event.currentTarget);}}>
@@ -120,7 +121,7 @@ export function Records({kind,user,go}:{kind:string;user:User;go:(path:string)=>
 }
 function PropertyCard({row,actions}:{row:RecordData;actions:React.ReactNode}){
   const {data}=useData<RecordData[]>('/media/property/'+row.id);
-  return <article className="card property-card">{data?.[0]?<img src={'/api/media/property/'+row.id+'/'+data[0].id} alt={row.name}/>:<div className="property-placeholder"><Building2 size={36}/></div>}<div>
+  return <article className="card property-card">{data?.[0]?<img src={apiUrl('/media/property/'+row.id+'/'+data[0].id)} alt={row.name}/>:<div className="property-placeholder"><Building2 size={36}/></div>}<div>
     <Badge value={row.active?'Ativo':'Inativo'}/><h2>{row.name}</h2><p>{row.district} · {row.city} / {row.state}</p>
     <footer><span><DoorOpen size={16}/> {row.unit_count} unidades</span>{actions}</footer></div></article>;
 }

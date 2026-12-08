@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from 'react';
 import { AlertCircle, Building2, Check, ChevronDown, CircleHelp, Eye, EyeOff, Inbox, X } from 'lucide-react';
+import { appUrl } from './app-profile';
 import { api } from './services';
 
 export type RecordData = Record<string, any>;
@@ -18,7 +19,7 @@ export function useData<T>(path: string | null) {
   return {data:result?.path===path?result.data:undefined,error:failure?.path===path?failure.message:'',reload:()=>setRevision(number=>number+1)};
 }
 export function Brand({compact=false}:{compact?:boolean}) {
-  return <a className={'brand '+(compact?'compact':'')} href="/"><span className="brand-mark"><Building2 size={24} strokeWidth={1.65}/></span><span><strong>Morgana</strong><small>K I T N E T S</small></span></a>;
+  return <a className={'brand '+(compact?'compact':'')} href={appUrl("/")}><span className="brand-mark"><Building2 size={24} strokeWidth={1.65}/></span><span><strong>Morgana</strong><small>K I T N E T S</small></span></a>;
 }
 export function PageTitle({title,description,actions}:{title:string;description?:string;actions?:ReactNode}) {
   return <div className="page-title"><div><h1>{title}</h1>{description&&<p>{description}</p>}</div>{actions&&<div className="page-actions">{actions}</div>}</div>;

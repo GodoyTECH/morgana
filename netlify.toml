@@ -12,6 +12,18 @@
   status = 200
   force = true
 [[redirects]]
+  from = "/app/gestao/*"
+  to = "/app/gestao/index.html"
+  status = 200
+[[redirects]]
+  from = "/app/zelador/*"
+  to = "/app/zelador/index.html"
+  status = 200
+[[redirects]]
+  from = "/app/morador/*"
+  to = "/app/morador/index.html"
+  status = 200
+[[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200

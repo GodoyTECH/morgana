@@ -421,3 +421,30 @@ test('login respeita os 72 bytes e não compartilha tentativas quando falta IP d
     else process.env.APP_ORIGIN=previousOrigin;
   }
 });
+
+test('os três aplicativos têm sessões independentes e login restrito ao perfil',async()=>{
+  const browser=request.agent(app);
+  await browser.post('/api/login').send({email:'gestao@morgana.example',password}).expect(200);
+  const handoff=await browser.post('/api/app-session').send({}).expect(200);
+  assert.equal(handoff.body.profile,'gestao');
+  assert.match(handoff.headers['set-cookie'][0],/^morgana-gestao=/);
+
+  await browser.post('/api/app/zelador/login').send({email:'gestao@morgana.example',password}).expect(403);
+  await browser.post('/api/app/zelador/login').send({email:'zelador@morgana.example',password}).expect(200);
+  await browser.post('/api/app/morador/login').send({email:'moradora@morgana.example',password}).expect(200);
+  for(const [profile,role] of [['gestao','admin'],['zelador','caretaker'],['morador','resident']]){
+    const {user}=(await browser.get('/api/app/'+profile+'/session').expect(200)).body;
+    assert.equal(user.role,role);
+  }
+
+  await browser.get('/api/app/gestao/dashboard').expect(200);
+  await browser.get('/api/app/zelador/tickets').expect(200);
+  await browser.get('/api/app/zelador/dashboard').expect(403);
+  await browser.get('/api/app/morador/resident').expect(200);
+  await browser.post('/api/app/zelador/logout').send({}).expect(200);
+  assert.equal((await browser.get('/api/app/zelador/session').expect(200)).body.user,null);
+  assert.equal((await browser.get('/api/app/gestao/session').expect(200)).body.user.role,'admin');
+  assert.equal((await browser.get('/api/app/morador/session').expect(200)).body.user.role,'resident');
+  assert.equal((await browser.get('/api/session').expect(200)).body.user.role,'admin');
+  await request(app).get('/api/app/gestao/dashboard').expect(401);
+});

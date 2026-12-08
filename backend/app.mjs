@@ -3,17 +3,24 @@ import helmet from 'helmet';
 import bcrypt from 'bcryptjs';
 import { z, ZodError } from 'zod';
 import { rows, transaction } from './db.mjs';
-import { HttpError, identifier, authenticate, readSession, closeSession, signedIn, staff, write, hashPassword, canWrite, protectOrigin, isProduction, workCheckpoint, traceLogin, loginPassword } from './security.mjs';
+import { HttpError, identifier, authenticate, readSession, closeSession, signedIn, staff, write, hashPassword, canWrite, protectOrigin, isProduction, workCheckpoint, traceLogin, loginPassword, openSession } from './security.mjs';
 import { schemas, selectors, saveRecord, first, audit, localDate, shiftDays, cents, charges, activeResident, tickets, publicListings, workReport, day, dueDay, short, optional, money, phone, email, categories, ticketStates } from './models.mjs';
 import { media, readPublicPhoto } from './media.mjs';
 import { publicDemo } from './public-demo.mjs';
 import { createFirstAdmin, recoverManager } from './setup.mjs';
+import { appProfiles, profileForRole } from './app-profile.mjs';
 
 export const app = express();
 app.disable('x-powered-by');
 if (process.env.NETLIFY) app.set('trust proxy',1);
 app.use(helmet({contentSecurityPolicy:{directives:{upgradeInsecureRequests:process.env.NODE_ENV==='production'?[]:null, styleSrc:["'self'","'unsafe-inline'"], scriptSrc:["'self'"]}}, strictTransportSecurity:process.env.NODE_ENV==='production'}));
 const api=express.Router();
+app.use('/api/app/:profile',(req,res,next)=>{
+  const profile=req.params.profile;
+  if(!appProfiles.has(profile)) return res.status(404).json({error:'Aplicativo não encontrado.'});
+  req.appProfile=profile;
+  next();
+},api);
 app.use('/api',api);
 api.use((_req,res,next) => { res.set('Cache-Control','no-store'); next(); });
 api.use(traceLogin,protectOrigin,express.json({limit:'96kb'}));
@@ -35,6 +42,13 @@ api.use(readSession);
 api.get('/session',(req,res)=>res.json({user:req.user||null,demo:!isProduction(req)&&process.env.MORGANA_DEMO==='1'}));
 api.post('/logout',async (req,res)=>{ await closeSession(req,res); res.json({ok:true}); });
 api.use(signedIn);
+api.post('/app-session',async (req,res)=>{
+  const profile=profileForRole(req.user.role);
+  if(!profile) throw new HttpError(403,'Sua conta não possui um aplicativo.');
+  // Keep the general portal session and the installed app session independent.
+  await openSession(req,res,req.user.id,profile);
+  res.json({profile});
+});
 api.post('/password',async (req,res)=>{
   const input=z.object({current:loginPassword,password:z.string()}).parse(req.body);
   const newHash=await hashPassword(input.password);

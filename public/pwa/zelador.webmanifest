@@ -1,0 +1,25 @@
+{
+  "id": "/app/zelador/",
+  "name": "Morgana Zelador",
+  "short_name": "Zelador",
+  "lang": "pt-BR",
+  "start_url": "/app/zelador/",
+  "scope": "/app/zelador/",
+  "display": "standalone",
+  "theme_color": "#F8F7F3",
+  "background_color": "#F8F7F3",
+  "icons": [
+    {
+      "src": "/pwa/zelador-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/pwa/zelador-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

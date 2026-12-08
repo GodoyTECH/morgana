@@ -191,3 +191,52 @@ dialog::backdrop { background: #30271c66; backdrop-filter: blur(5px); }
 .password-control input{width:100%;padding-right:43px}
 .password-control .icon-btn{position:absolute;right:4px;top:50%;transform:translateY(-50%)}
 .login .notice{overflow-wrap:anywhere}
+.install-pwa{min-height:34px;padding:5px 9px}
+.install-help{display:flex;align-items:flex-start;gap:9px}
+.install-help svg{margin-top:2px;color:var(--gold-dark)}
+@media(max-width:760px){
+  .top-actions .install-pwa{min-height:40px;padding:5px 8px;font-size:11px}
+  .top-actions .demo-tag{display:none}
+  .topbar{padding-top:env(safe-area-inset-top);height:calc(58px + env(safe-area-inset-top))}
+  .mobile-nav button{min-height:44px}
+}
+@media(max-width:360px){
+  .topbar{gap:6px}
+  .top-actions{gap:3px}
+  .breadcrumb b{font-size:11px}
+  .top-actions .install-pwa{gap:4px}
+}
+.site-frame{
+  display:flex;
+  flex-direction:column;
+  min-height:100dvh;
+}
+.site-frame > :first-child:not(.bootstrap){flex:1 0 auto}
+.site-frame > .login,.site-frame > .app-shell{min-height:0}
+.site-credit{
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:center;
+  column-gap:12px;
+  row-gap:3px;
+  margin-top:auto;
+  border-top:1px solid var(--line);
+  background:#fffdf5de;
+  color:#59594d;
+  padding:12px 18px calc(12px + env(safe-area-inset-bottom));
+  font-size:11px;
+  line-height:1.5;
+  text-align:center;
+}
+.site-credit strong{font-weight:650}
+.site-frame > .app-shell + .site-credit{margin-inline-start:228px}
+@media(max-width:1120px){
+  .site-frame > .app-shell + .site-credit{margin-inline-start:198px}
+}
+@media(max-width:760px){
+  .site-frame > .app-shell .content{padding-bottom:18px}
+  .site-frame > .app-shell + .site-credit{
+    margin-inline-start:0;
+    padding-bottom:calc(68px + env(safe-area-inset-bottom));
+  }
+}

@@ -52,3 +52,17 @@ unset morgana_initial_password
 ## Demonstração pública sem banco
 
 A rota `/demo` mostra o painel em modo de consulta e carrega os dados fictícios em uma única requisição `GET /api/demo`. Essa rota funciona em um deploy no Netlify sem configurar o PostgreSQL, sem cadastro e sem senha.
+
+## Instalar no celular
+
+Entre com sua conta no portal e toque em **Instalar app** no topo. A instalação usa um nome, ícone e endereço para cada perfil
+
+| Perfil | Atalho | Endereço inicial |
+| --- | --- | --- |
+| Gestão e proprietária | Gestão | `/app/gestao/` |
+| Zelador | Zelador | `/app/zelador/` |
+| Morador | Morador | `/app/morador/` |
+
+No Chrome do Android, use **Instalar agora** quando o navegador oferecer o diálogo. No Safari do iPhone, use **Compartilhar → Adicionar à Tela de Início**. Para adicionar outro atalho, abra a URL dele no navegador e entre com uma conta desse perfil. Cada aplicativo tem uma sessão própria. No primeiro uso pela tela inicial, o iPhone pode pedir login novamente.
+
+O funcionamento exige HTTPS no site publicado e conexão com a API para consultar ou alterar dados.

@@ -1,3 +1,5 @@
+import { appLabels, appLocation, appProfile, appUrl } from './app-profile';
+import { InstallApp } from './install-app';
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ArrowRight, ArrowUpRight, Bell, Building2, CalendarDays, ChevronRight, CircleHelp, Clock3, DoorOpen, FileBarChart2, Globe2, Home, LayoutDashboard, LogOut, Menu, Receipt, Settings2, Tags, Users, Wallet, Wrench, X } from 'lucide-react';
@@ -28,7 +30,8 @@ type Session={user:User|null;demo:boolean};
 
 function Login({demo,onLogin,go}:{demo:boolean;onLogin:()=>void;go:(path:string)=>void}) {
   const [error,setError]=useState(''),[busy,setBusy]=useState(false);
-  const demoAccounts=[['gestao','Administração'],['zelador','Zelador'],['moradora','Moradora']];
+  const accounts=[['gestao','Administração'],['zelador','Zelador'],['moradora','Moradora']];
+  const demoAccounts=appProfile?accounts.filter(([key])=>key===(appProfile==='morador'?'moradora':appProfile)):accounts;
   async function login(credentials:RecordData) {
     await api('/login','POST',credentials);
     const session=await api<Session>('/session');
@@ -41,7 +44,7 @@ function Login({demo,onLogin,go}:{demo:boolean;onLogin:()=>void;go:(path:string)
   }
   return <main className="login">
     <section className="login-feature"><Brand/><div><h1>Seu imóvel.<br/>Sua gestão.</h1><p>Acompanhe locações, pagamentos e manutenção em uma única plataforma.</p></div><a href="/vitrine">Ver kitnets disponíveis <ArrowUpRight size={17}/></a></section>
-    <section className="login-panel"><div className="login-card"><div className="login-mobile-brand"><Brand/></div><h2>Entre na sua conta</h2><p>Acesse a plataforma da Morgana Kitnets.</p>
+    <section className="login-panel"><div className="login-card"><div className="login-mobile-brand"><Brand/></div><h2>{appProfile?'Morgana '+appLabels[appProfile]:'Entre na sua conta'}</h2><p>Acesse a plataforma da Morgana Kitnets.</p>
       <Form fields={[{key:'email',type:'email',label:'E-mail',autoComplete:'username',required:true,wide:true},{key:'password',type:'password',label:'Senha',autoComplete:'current-password',reveal:true,required:true,wide:true}]} button="Entrar" onSave={login}/>
       {demo&&<div className="demo-login"><p>Ambiente demonstrativo</p><div>{demoAccounts.map(([account,label])=><button key={account} className="btn secondary" disabled={busy} onClick={()=>demoLogin(account)}>{label} <ArrowRight size={14}/></button>)}</div><ErrorNotice message={error}/></div>}
       {!demo&&<div className="demo-login"><a className="btn secondary" href="/demo">Entrar na demonstração <ArrowRight size={16}/></a></div>}
@@ -61,11 +64,11 @@ function Alerts({go,onClose}:{go:(path:string)=>void;onClose:()=>void}) {
 }
 function App(){
   const session=useData<Session>('/session');
-  const [location,setLocation]=useState(window.location.pathname+window.location.search);
+  const [location,setLocation]=useState(appLocation);
   const [menu,setMenu]=useState(false),[alerts,setAlerts]=useState(false),[account,setAccount]=useState(false),[error,setError]=useState('');
-  useEffect(()=>{const pop=()=>{setLocation(window.location.pathname+window.location.search);setMenu(false);};window.addEventListener('popstate',pop);return()=>window.removeEventListener('popstate',pop);},[]);
+  useEffect(()=>{const pop=()=>{setLocation(appLocation());setMenu(false);};window.addEventListener('popstate',pop);return()=>window.removeEventListener('popstate',pop);},[]);
   function go(path:string){
-    if(window.location.pathname+window.location.search!==path){window.history.pushState({},'',path);setLocation(path);if(!path.includes('?'))window.scrollTo(0,0);}
+    if(appLocation()!==path){window.history.pushState({},'',appUrl(path));setLocation(path);if(!path.includes('?'))window.scrollTo(0,0);}
     setMenu(false);
   }
   const path=decodeURI(location.split('?')[0]);
@@ -107,12 +110,12 @@ function App(){
   return <div className="app-shell">
     {menu&&<button className="drawer-backdrop" aria-label="Fechar menu" onClick={()=>setMenu(false)}/>}
     <aside className={'sidebar '+(menu?'drawer-open':'')}><div className="sidebar-brand"><Brand/><button className="icon-btn mobile-close" onClick={()=>setMenu(false)} aria-label="Fechar navegação"><X size={20}/></button></div>
-      <nav aria-label="Navegação principal">{nav.map(group=><div className="nav-group" key={group.title}><div className="nav-title">{group.title}</div>{group.items.map(([p,l,Icon])=><a key={p} href={p} className={current===p?'active':''} aria-current={current===p?'page':undefined} onClick={event=>{if(!event.ctrlKey&&!event.metaKey){event.preventDefault();go(p);}}}><Icon size={18} strokeWidth={1.75}/><span>{l}</span>{current===p&&<span className="nav-active-dot"/>}</a>)}</div>)}</nav>
+      <nav aria-label="Navegação principal">{nav.map(group=><div className="nav-group" key={group.title}><div className="nav-title">{group.title}</div>{group.items.map(([p,l,Icon])=><a key={p} href={appUrl(p)} className={current===p?'active':''} aria-current={current===p?'page':undefined} onClick={event=>{if(!event.ctrlKey&&!event.metaKey){event.preventDefault();go(p);}}}><Icon size={18} strokeWidth={1.75}/><span>{l}</span>{current===p&&<span className="nav-active-dot"/>}</a>)}</div>)}</nav>
       <div className="sidebar-footer"><a className="public-shortcut" href="/vitrine" target="_blank" rel="noreferrer"><Globe2 size={17}/> Vitrine pública <ArrowUpRight size={14}/></a>
       <button className="sidebar-account" onClick={()=>setAccount(true)}><span className="avatar">{initials(user.name)}</span><span><b>{user.name}</b><small>{roleLabel[user.role]}</small></span><ChevronRight size={16}/></button></div>
     </aside>
     <div className="workspace"><header className="topbar"><div className="breadcrumb"><button className="icon-btn mobile-menu" aria-label="Abrir menu" onClick={()=>setMenu(true)}><Menu size={22}/></button><span>{resident?'Portal do morador':caretaker?'Painel do zelador':'Painel de gestão'}</span><ChevronRight size={14}/><b>{label}</b></div>
-      <div className="top-actions">{session.data.demo&&<span className="demo-tag"><i/> Demonstração</span>}<a className="icon-btn help-icon" href="/privacidade" aria-label="Privacidade e ajuda"><CircleHelp size={20}/></a>
+      <div className="top-actions"><InstallApp/>{session.data.demo&&<span className="demo-tag"><i/> Demonstração</span>}<a className="icon-btn help-icon" href="/privacidade" aria-label="Privacidade e ajuda"><CircleHelp size={20}/></a>
         {!resident&&!caretaker&&<button className="icon-btn bell" aria-label="Notificações" onClick={()=>setAlerts(true)}><Bell size={20}/></button>}
         <button className="icon-btn top-avatar" aria-label="Minha conta" onClick={()=>setAccount(true)}><span className="avatar">{initials(user.name)}</span></button>
       </div>
@@ -128,8 +131,16 @@ function PublicDemo() {
   </div>;
 }
 const entryPath=window.location.pathname.replace(/\/$/,'');
+const page=entryPath==='/demo'?<PublicDemo/>:entryPath==='/configurar-acesso'?<FirstAccess/>:
+  entryPath==='/recuperar-gestao'?<ManagementRecovery/>:<App/>;
+
 createRoot(document.getElementById('root')!).render(
-  entryPath==='/demo'?<PublicDemo/>:entryPath==='/configurar-acesso'?<FirstAccess/>:
-  entryPath==='/recuperar-gestao'?<ManagementRecovery/>:<App/>
+  <div className="site-frame">
+    {page}
+    <footer className="site-credit">
+      <span>© {new Date().getFullYear()} Morgana Kitnets</span>
+      <span>Desenvolvido por <strong>Godoy Solutions in Tech - Caique Eduardo Godoy da Silva</strong></span>
+    </footer>
+  </div>
 );
 if(import.meta.env.PROD&&'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(()=>undefined);

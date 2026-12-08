@@ -3,6 +3,7 @@ import { isIP } from 'node:net';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { rows } from './db.mjs';
+import { profileForRole } from './app-profile.mjs';
 
 export class HttpError extends Error {
   constructor(status, message, reason) { super(message); this.status = status; this.reason = reason; }
@@ -15,7 +16,10 @@ export const identifier = z.uuid();
 export const hash = value => createHash('sha256').update(value).digest('hex');
 export const hashPassword = value => bcrypt.hash(password.parse(value), 12);
 export const isProduction = req => req.morganaHosted === true || process.env.NODE_ENV === 'production';
-const cookieName = req => isProduction(req) ? '__Host-morgana' : 'morgana';
+const cookieName = (req, profile = req.appProfile) => {
+  const base = isProduction(req) ? '__Host-morgana' : 'morgana';
+  return profile ? base+'-'+profile : base;
+};
 const cookieOptions = req => ({ httpOnly: true, secure: isProduction(req), sameSite: 'lax', path: '/' });
 const residentHasAccess = `(u.role<>'resident' OR EXISTS(
   SELECT 1 FROM residents r JOIN leases l ON l.resident_id=r.id
@@ -31,10 +35,10 @@ export function traceLogin(req,res,next) {
   next();
 }
 
-export async function openSession(req, res, userId) {
+export async function openSession(req, res, userId, profile = req.appProfile) {
   const token = randomBytes(32).toString('hex');
   await rows("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '12 hours')", [hash(token), userId]);
-  res.cookie(cookieName(req), token, { ...cookieOptions(req), maxAge: 43200000 });
+  res.cookie(cookieName(req,profile), token, { ...cookieOptions(req), maxAge: 43200000 });
 }
 export async function readSession(req, _res, next) {
   const cookie = req.headers.cookie?.split(';').map(item => item.trim()).find(item => item.startsWith(cookieName(req) + '='));
@@ -46,6 +50,7 @@ export async function readSession(req, _res, next) {
       FROM sessions s JOIN users u ON u.id=s.user_id
       WHERE s.token_hash=$1 AND s.expires_at>now() AND u.active
       AND ${residentHasAccess}`, [req.sessionHash]);
+    if(req.user && req.appProfile && profileForRole(req.user.role)!==req.appProfile) req.user=undefined;
   }
   next();
 }
@@ -110,7 +115,7 @@ export async function authenticate(req, res) {
   if (limits.some(item => item.attempts > (item.scope === emailScope ? 8 : 60))) {
     throw new HttpError(429, 'Muitas tentativas. Aguarde 15 minutos.', 'limite_tentativas');
   }
-  const [user] = await rows(`SELECT u.id,u.active,u.password_hash,${residentHasAccess} AS has_access
+  const [user] = await rows(`SELECT u.id,u.role,u.active,u.password_hash,${residentHasAccess} AS has_access
     FROM users u WHERE u.email=$1`, [body.email]);
   const eligible = user?.active && user.has_access;
   const bcryptHash = eligible && /^\$2[aby]\$\d{2}\$[.\/A-Za-z0-9]{53}$/.test(user.password_hash);
@@ -124,6 +129,9 @@ export async function authenticate(req, res) {
     throw new HttpError(401,'E-mail ou senha inválidos.',reason);
   }
   await rows('DELETE FROM login_limits WHERE scope=$1', [emailScope]);
+  if(req.appProfile && profileForRole(user.role)!==req.appProfile) {
+    throw new HttpError(403,'Esta conta pertence a outro aplicativo do Morgana. Use o atalho do perfil correto.','perfil_incorreto');
+  }
   await openSession(req, res, user.id);
   res.json({ok:true});
 }

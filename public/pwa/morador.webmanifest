@@ -1,0 +1,25 @@
+{
+  "id": "/app/morador/",
+  "name": "Morgana Morador",
+  "short_name": "Morador",
+  "lang": "pt-BR",
+  "start_url": "/app/morador/",
+  "scope": "/app/morador/",
+  "display": "standalone",
+  "theme_color": "#F8F7F3",
+  "background_color": "#F8F7F3",
+  "icons": [
+    {
+      "src": "/pwa/morador-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/pwa/morador-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
