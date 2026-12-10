@@ -86,7 +86,7 @@ export function Work({user,view,initialMonth,initialWorker}:{user:User;view:'clo
   return <>
     <PageTitle title={view==='clock'?'Controle de horas':view==='calendar'?'Calendário':'Descontos'} description={view==='clock'?'Registre sessões de trabalho e acompanhe a remuneração.':view==='calendar'?'Consulte sessões, descontos e serviços por dia.':'Gerencie os lançamentos vinculados às horas do zelador.'} actions={
       view==='discounts'?<button className="btn primary" onClick={()=>setEdit({user_id:user.role==='admin'?user.id:source.data?.workers?.[0]?.id,work_date:today})}><Plus size={18}/> Novo desconto</button>:
-      view==='clock'&&canTrack&&<button className="btn secondary" onClick={()=>setAdvanceId(crypto.randomUUID())}><Plus size={18}/> Registrar adiantamento</button>
+      view==='clock'&&canTrack&&<button className="btn secondary" onClick={()=>setAdvanceId(crypto.randomUUID())}><Plus size={18}/> Novo desconto</button>
     }/>
     <Success message={message}/><ErrorNotice message={failure||source.error}/>
     {!source.data&&!source.error&&<Loading/>}
@@ -119,7 +119,7 @@ export function Work({user,view,initialMonth,initialWorker}:{user:User;view:'clo
         <DataTable items={sessions} columns={[{label:'Data',render:x=>dateLabel(x.work_date)},{label:'Zelador',key:'name'},{label:'Origem',render:workSource},{label:'Início',render:x=>hour(x.started_at)},{label:'Fim',render:x=>hour(x.ended_at)},{label:'Horas contabilizadas',render:countedTime},{label:'Valor/hora',render:x=>brl(x.hourly_rate)},{label:'Bruto',render:x=>brl(x.gross)}]}
           actions={canTrack?row=>row.user_id===user.id&&row.ended_at&&<button className="btn small secondary" onClick={()=>setEditingSession(row)}>Editar sessão</button>:undefined}/>}
       </section></>}
-      {view==='clock'&&discounts.length>0&&<section className="card panel"><div className="panel-header"><h2>Descontos e adiantamentos</h2></div><DataTable items={discounts} columns={discountColumns}/></section>}
+      {view==='clock'&&discounts.length>0&&<section className="card panel"><div className="panel-header"><h2>Descontos do período</h2></div><DataTable items={discounts} columns={discountColumns}/></section>}
     </>}
     {edit&&<Modal title={edit.id?'Editar desconto':'Novo desconto'} onClose={()=>setEdit(null)}><Form fields={discountFields} initial={edit} onSave={async value=>{await api('/discounts'+(edit.id?'/'+edit.id:''),edit.id?'PATCH':'POST',value);setEdit(null);source.reload();setMessage('Desconto salvo.');}}/></Modal>}
     {editingSession&&<Modal title="Editar sessão" onClose={()=>setEditingSession(null)}><Form fields={sessionFields}
@@ -128,11 +128,11 @@ export function Work({user,view,initialMonth,initialWorker}:{user:User;view:'clo
         await api('/work/sessions/'+editingSession.id,'PATCH',value);
         setMonth(value.start.slice(0,7));setEditingSession(null);source.reload();setMessage('Sessão atualizada.');
       }}/></Modal>}
-    {advanceId&&<Modal title="Registrar adiantamento" onClose={()=>setAdvanceId('')}><Form fields={advanceFields}
-      initial={{work_date:today}} button="Salvar adiantamento" after={<Info>O valor entra em Descontos na data informada.</Info>}
+    {advanceId&&<Modal title="Novo desconto" onClose={()=>setAdvanceId('')}><Info>O desconto será registrado com o motivo Adiantamento.</Info><Form fields={advanceFields}
+      initial={{work_date:today}} button="Salvar desconto"
       onSave={async value=>{
         await api('/work/advances','POST',{...value,id:advanceId});
-        setMonth(value.work_date.slice(0,7));setAdvanceId('');source.reload();setMessage('Adiantamento registrado em Descontos.');
+        setMonth(value.work_date.slice(0,7));setAdvanceId('');source.reload();setMessage('Desconto registrado.');
       }}/></Modal>}
   </>;
 }

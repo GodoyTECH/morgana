@@ -21,7 +21,7 @@ export function WorkHistory() {
   const entries=source.data||[];
   const workers=Array.from(new Map(entries.map(row=>[row.zelador_id,row.zelador])));
   return <>
-    <PageTitle title="Zelador" description="Acompanhe as sessões, alterações de horas e adiantamentos registrados." actions={
+    <PageTitle title="Zelador" description="Acompanhe as sessões, alterações de horas e descontos registrados." actions={
       <Select label="Zelador" value={worker} onChange={setWorker} options={[
         {value:'',label:'Todos os zeladores'},...workers.map(([value,label])=>({value,label}))
       ]}/>
@@ -35,8 +35,7 @@ export function WorkHistory() {
         {label:'Zelador',key:'zelador'},{label:'Responsável pelo registro',key:'autor'},
         {label:'Ação',render:row=>{
           if(row.entity==='work_sessions')return sessionActions[row.action]||'Sessão registrada';
-          const reason=row.detail.next?.reason||row.detail.reason;
-          return row.action==='create'&&reason==='Adiantamento'?'Adiantamento registrado':discountActions[row.action]||'Desconto registrado';
+          return discountActions[row.action]||'Desconto registrado';
         }},
         {label:'Detalhes',render:row=>{
           const {previous,next}=row.detail;
