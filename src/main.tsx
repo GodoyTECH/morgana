@@ -68,7 +68,11 @@ function App(){
   const [menu,setMenu]=useState(false),[alerts,setAlerts]=useState(false),[account,setAccount]=useState(false),[error,setError]=useState('');
   useEffect(()=>{const pop=()=>{setLocation(appLocation());setMenu(false);};window.addEventListener('popstate',pop);return()=>window.removeEventListener('popstate',pop);},[]);
   function go(path:string){
-    if(appLocation()!==path){window.history.pushState({},'',appUrl(path));setLocation(path);if(!path.includes('?'))window.scrollTo(0,0);}
+    const previous=appLocation();
+    if(previous!==path){
+      window.history.pushState({},'',appUrl(path));setLocation(path);
+      if(!path.includes('?')||previous.split('?')[0]!==path.split('?')[0])window.scrollTo(0,0);
+    }
     setMenu(false);
   }
   const path=decodeURI(location.split('?')[0]);
@@ -96,7 +100,7 @@ function App(){
     case '/locacoes': content=<Leases user={user}/>;break;
     case '/alugueis': content=<Rentals user={user}/>;break;
     case '/manutencao': content=<Maintenance user={user} go={go} detail={query.get('chamado')||''}/>;break;
-    case '/horas': content=<Work key="clock" user={user} view="clock"/>;break;
+    case '/horas': content=<Work key={location} user={user} view="clock" initialMonth={query.get('mes')} initialWorker={query.get('profissional')}/>;break;
     case '/calendario': content=<Work key="calendar" user={user} view="calendar"/>;break;
     case '/descontos': content=<Work key="discounts" user={user} view="discounts"/>;break;
     case '/relatorios': content=<Reports/>;break;

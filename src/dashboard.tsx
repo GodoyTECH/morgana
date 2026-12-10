@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Building2, CalendarDays, CircleAlert, Clock3, DoorOpen, FileText, LayoutGrid, Wallet, Wrench } from 'lucide-react';
 import { Badge, DataTable, Empty, ErrorNotice, Loading, PageTitle, Select, type RecordData, useData } from './ui';
-import { brl, dateLabel, dayKey, initials, periodLabel } from './services';
+import { brl, dateLabel, dayKey, duration, initials, periodLabel } from './services';
+import { total, workTotals } from './work-summary';
 
 const stateColors:Record<string,string>={'Ocupada':'#b39761','Disponível':'#8a9c85','Em manutenção':'#dccda9','Reservada':'#a3a9b6','Inativa':'#e7e5df'};
 const monthKey=(date:Date)=>date.toISOString().slice(0,7);
@@ -13,11 +14,12 @@ function monthsThrough(month:string) {
   });
 }
 const chartMonth=(month:string)=>new Date(month+'-05T12:00:00Z').toLocaleDateString('pt-BR',{month:'short',timeZone:'UTC'}).replace('.','');
-const sum=(list:RecordData[],key:string)=>list.reduce((total,row)=>total+Number(row[key]||0),0);
+const lastDay=(month:string)=>new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5)),0)).toISOString().slice(0,10);
 
 export function Dashboard({go,demo=false}:{go?:(path:string)=>void;demo?:boolean}) {
   const {data,error}=useData<RecordData>(demo?'/demo':'/dashboard');
-  const [property,setProperty]=useState(''),[period,setPeriod]=useState(dayKey().slice(0,7));
+  const [property,setProperty]=useState(''),[period,setPeriod]=useState(dayKey().slice(0,7)),[worker,setWorker]=useState('');
+  const work=useData<RecordData>(demo?null:'/work?from='+period+'-01&to='+lastDay(period));
   if(error)return <ErrorNotice message={error}/>;
   if(!data)return <Loading/>;
   const Metric=go?'button':'div';
@@ -28,14 +30,18 @@ export function Dashboard({go,demo=false}:{go?:(path:string)=>void;demo?:boolean
   const rate=unit.length?Math.round(rented/unit.length*100):0;
   const rent=data.rent.filter((item:RecordData)=>!property||item.property_id===property);
   const thisRent=rent.filter((item:RecordData)=>item.month.startsWith(period));
-  const totalPaid=sum(thisRent,'paid');
-  const totalOpen=sum(thisRent,'balance');
+  const totalPaid=total(thisRent,'paid');
+  const totalOpen=total(thisRent,'balance');
   const requests=data.requests.filter((item:RecordData)=>(!property||item.property_id===property));
   const open=requests.filter((item:RecordData)=>!['Concluído','Cancelado'].includes(item.status));
   const overdue=thisRent.filter((item:RecordData)=>item.balance>0&&item.due_on<data.today);
-  const workHours=sum(data.work.filter((item:RecordData)=>item.work_date.startsWith(period)),'seconds')/3600;
-  const periods=Array.from(new Set([dayKey().slice(0,7),...data.rent.map((item:RecordData)=>item.month.slice(0,7))] as string[])).sort().reverse();
-  const chart=monthsThrough(period).map(month=>({month,expected:sum(rent.filter((item:RecordData)=>item.month.startsWith(month)),'total'),paid:sum(rent.filter((item:RecordData)=>item.month.startsWith(month)),'paid')}));
+  const workDays:RecordData[]=demo?data.work.filter((item:RecordData)=>item.work_date.startsWith(period)):work.data?.days||[];
+  const totals=workTotals(workDays.filter(day=>!worker||day.user_id===worker));
+  const periods=Array.from(new Set([
+    dayKey().slice(0,7),period,...data.rent.map((item:RecordData)=>item.month.slice(0,7)),
+    ...data.work.map((item:RecordData)=>item.work_date.slice(0,7))
+  ] as string[])).sort().reverse();
+  const chart=monthsThrough(period).map(month=>({month,expected:total(rent.filter((item:RecordData)=>item.month.startsWith(month)),'total'),paid:total(rent.filter((item:RecordData)=>item.month.startsWith(month)),'paid')}));
   const step=Math.max(1000,Math.ceil(Math.max(...chart.map(item=>item.expected),...chart.map(item=>item.paid))/4000)*1000);
   const segments=Object.keys(stateColors).map(label=>({label,count:unit.filter((item:RecordData)=>item.status===label).length,color:stateColors[label]})).filter(segment=>segment.count>0);
   let start=0;
@@ -60,6 +66,23 @@ export function Dashboard({go,demo=false}:{go?:(path:string)=>void;demo?:boolean
       <div className="metric-top"><span className={'metric-icon '+metric.tone}><metric.icon size={20} strokeWidth={1.7}/></span>{go&&<ArrowUpRight className="metric-arrow" size={17}/>}</div>
       <span className="metric-title">{metric.title}</span><strong>{metric.value}</strong><span className="metric-detail">{metric.detail}</span>
     </Metric>)}</div>
+    <section className="card panel dashboard-hours">
+      <div className="panel-header">
+        <div><h2>Horas trabalhadas</h2><p>{periodLabel(period)}{totals.active>0?' · '+totals.active+' em andamento':''}</p></div>
+        <div className="dashboard-hours-actions">
+          {work.data&&<Select label="Profissional" value={worker} onChange={setWorker} options={[
+            {value:'',label:'Toda a equipe'},...work.data.workers.map((person:RecordData)=>({value:person.id,label:person.name}))
+          ]}/>}
+          {go&&<button className="text-button" onClick={()=>go('/horas?mes='+period+(worker?'&profissional='+worker:''))}>Ver horas <ArrowRight size={15}/></button>}
+        </div>
+      </div>
+      {work.error?<ErrorNotice message={work.error}/>:!demo&&!work.data?<Loading/>:<dl className="dashboard-hours-grid">
+        <div className="hours-primary"><dt>Total contabilizado</dt><dd>{duration(totals.seconds)}</dd></div>
+        <div><dt>Cronômetro</dt><dd>{duration(totals.clockSeconds)}</dd></div>
+        <div><dt>Atendimentos</dt><dd>{duration(totals.maintenanceSeconds)}</dd></div>
+        <div><dt>Valor bruto</dt><dd>{brl(totals.gross)}</dd></div>
+      </dl>}
+    </section>
     <div className="overview-grid">
       <section className="card panel finance-chart"><div className="panel-header"><div><h2>Fluxo de aluguéis</h2><p>Valores previstos e recebidos · últimos 6 meses</p></div>{go&&<button className="icon-btn panel-link" title="Ver aluguéis" aria-label="Ver aluguéis" onClick={()=>go('/alugueis')}><ArrowUpRight size={18}/></button>}</div>
         <div className="chart-key"><span><i/>Recebido</span><span><i/>Previsto</span></div>
@@ -83,7 +106,7 @@ export function Dashboard({go,demo=false}:{go?:(path:string)=>void;demo?:boolean
       </section>
       <section className="card panel alerts"><div className="panel-header"><div><h2>Atenção necessária</h2><p>Pendências da operação</p></div><CircleAlert size={19}/></div>
         {overdue.length||open.length||available?<div className="alert-list">
-          {!!overdue.length&&<Detail className="alert-entry" onClick={go?()=>go('/alugueis'):undefined}><span className="round-icon red"><Clock3 size={17}/></span><span><b>{overdue.length} {overdue.length===1?'aluguel vencido':'aluguéis vencidos'}</b><small>{brl(sum(overdue,'balance'))} em atraso</small></span>{go&&<ArrowRight size={16}/>}</Detail>}
+          {!!overdue.length&&<Detail className="alert-entry" onClick={go?()=>go('/alugueis'):undefined}><span className="round-icon red"><Clock3 size={17}/></span><span><b>{overdue.length} {overdue.length===1?'aluguel vencido':'aluguéis vencidos'}</b><small>{brl(total(overdue,'balance'))} em atraso</small></span>{go&&<ArrowRight size={16}/>}</Detail>}
           {!!open.length&&<Detail className="alert-entry" onClick={go?()=>go('/manutencao'):undefined}><span className="round-icon gold"><Wrench size={17}/></span><span><b>{open.length} {open.length===1?'chamado ativo':'chamados ativos'}</b><small>Mais recente em {dateLabel(open[0].created_at)}</small></span>{go&&<ArrowRight size={16}/>}</Detail>}
           {!!available&&<Detail className="alert-entry" onClick={go?()=>go('/anuncios'):undefined}><span className="round-icon green"><LayoutGrid size={17}/></span><span><b>{available} {available===1?'unidade disponível':'unidades disponíveis'}</b><small>Consulte a vitrine de locação</small></span>{go&&<ArrowRight size={16}/>}</Detail>}
         </div>:<Empty title="Nenhuma pendência" description="A operação está em dia."/>}
@@ -94,7 +117,6 @@ export function Dashboard({go,demo=false}:{go?:(path:string)=>void;demo?:boolean
       <span><b>{requests.filter((x:RecordData)=>x.status==='Concluído').length}</b> Serviços concluídos</span>
       <span><b>{thisRent.filter((x:RecordData)=>['Próximo do vencimento','Vence hoje'].includes(x.status)).length}</b> Vencimentos próximos</span>
       <span><b>{thisRent.filter((x:RecordData)=>x.balance>0).length}</b> Aluguéis em aberto</span>
-      <span><b>{workHours.toLocaleString('pt-BR',{maximumFractionDigits:1})} h</b> Horas do zelador</span>
     </div></section>
     {data.activity.length>0&&<section className="card panel"><div className="panel-header"><div><h2>Atividade recente</h2><p>Registro de operações administrativas</p></div><ArrowDownRight size={18}/></div>
       <div className="activity-trail">{data.activity.slice(0,5).map((entry:RecordData,i:number)=><div key={i}><span className="avatar">{initials(entry.name)}</span><span><b>{entry.name}</b><small>{({create:'Cadastro',update:'Alteração','confirm-payment':'Pagamento confirmado','ticket-update':'Chamado atualizado',start:'Trabalho iniciado',stop:'Trabalho encerrado',archive:'Registro arquivado'} as Record<string,string>)[entry.action]||'Registro atualizado'}</small></span><time>{dateLabel(entry.created_at)}</time></div>)}</div>

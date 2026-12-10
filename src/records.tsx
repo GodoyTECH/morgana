@@ -1,7 +1,8 @@
 import { apiUrl } from './app-profile';
 import { useState } from 'react';
-import { ArrowUpRight, Building2, Camera, DoorOpen, ImagePlus, KeyRound, Plus, Search, Trash2 } from 'lucide-react';
+import { ArrowUpRight, Building2, Camera, DoorOpen, KeyRound, Plus, Search, Trash2 } from 'lucide-react';
 import { api, brl, dateLabel, dayKey, initials } from './services';
+import { PhotoPicker } from './photo-picker';
 import { Badge, can, DataTable, Empty, ErrorNotice, Form, Loading, Modal, options, PageTitle, Select, Success, type Field, type RecordData, type User, useData } from './ui';
 
 export const unitStates=['Disponível','Reservada','Ocupada','Em manutenção','Inativa'];
@@ -26,16 +27,18 @@ export function MediaGallery({kind,id,editable,phase,resident=false}:{kind:strin
   const path='/media/'+kind+'/'+id;
   const {data,error,reload}=useData<RecordData[]>(path);
   const [message,setMessage]=useState(''),[failure,setFailure]=useState(''),[busy,setBusy]=useState(false);
+  const [files,setFiles]=useState<File[]>([]);
+  const [progress,setProgress]=useState(0);
   async function action(task:()=>Promise<unknown>,message:string){
     setBusy(true);setMessage('');setFailure('');
     try{await task();setMessage(message);reload();}catch(e){setFailure((e as Error).message);}finally{setBusy(false);}
   }
   async function uploadPhotos(form:HTMLFormElement) {
     const data=new FormData(form);
-    const files=data.getAll('photo').filter((file):file is File=>file instanceof File&&file.size>0);
-    if(!files.length)return;
+    if(busy||!files.length)return;
     setBusy(true);setMessage('');setFailure('');
-    let uploaded=0;
+    setProgress(1);
+    const failed:File[]=[];
     const errors:string[]=[];
     try {
       for (const file of files) {
@@ -43,23 +46,30 @@ export function MediaGallery({kind,id,editable,phase,resident=false}:{kind:strin
         payload.append('photo',file);
         const step=data.get('phase');
         if(step)payload.append('phase',step);
-        try{await api(path,'POST',payload);uploaded++;}
-        catch(error){errors.push(file.name+': '+(error as Error).message);}
+        try{await api(path,'POST',payload);}
+        catch(error){
+          failed.push(file);
+          errors.push(file.name+': '+(error as Error).message);
+        }
+        setProgress(current=>Math.min(current+1,files.length));
       }
+      const uploaded=files.length-failed.length;
       if(uploaded){setMessage(uploaded===1?'1 fotografia adicionada.':uploaded+' fotografias adicionadas.');reload();}
       if(errors.length)setFailure(errors.join(' '));
-      const input=form.elements.namedItem('photo') as HTMLInputElement;
-      input.value='';
-    } finally {setBusy(false);}
+      setFiles(failed);
+    } finally {setBusy(false);setProgress(0);}
   }
   return <section className="media-gallery"><h3><Camera size={17}/> Fotografias</h3><ErrorNotice message={error||failure}/><Success message={message}/>
     {data?.length?<div className="photo-grid">{data.map(photo=><div key={photo.id}><a href={apiUrl(path+'/'+photo.id)} target="_blank" rel="noreferrer"><img src={apiUrl(path+'/'+photo.id)} alt={photo.phase||'Fotografia cadastrada'}/></a>{photo.phase&&<small>{photo.phase}</small>}
       {editable&&!resident&&<div className="photo-controls"><label>Ordem <input aria-label="Ordem da foto" type="number" min={0} max={1000} defaultValue={photo.position} disabled={busy} onBlur={event=>{const position=Number(event.target.value);if(position!==photo.position)void action(()=>api(path+'/'+photo.id,'PATCH',{position}),'Ordem atualizada.');}}/></label>
         {kind!=='ticket'&&<button className="icon-btn" title="Excluir fotografia" aria-label="Excluir fotografia" disabled={busy} onClick={()=>{if(window.confirm('Excluir esta fotografia?'))void action(()=>api(path+'/'+photo.id,'DELETE'),'Fotografia excluída.');}}><Trash2 size={16}/></button>}</div>}</div>)}</div>:data&&<p className="muted">Nenhuma fotografia anexada.</p>}
     {editable&&<form className="photo-upload" onSubmit={event=>{event.preventDefault();void uploadPhotos(event.currentTarget);}}>
-      {kind==='ticket'&&!resident&&<select name="phase" aria-label="Etapa da fotografia" defaultValue={phase||'Antes'}><option>Antes</option><option>Depois</option><option>Solicitação</option></select>}
+      {kind==='ticket'&&!resident&&<label className="field photo-phase">Etapa da fotografia
+        <select key={phase} name="phase" defaultValue={phase||'Antes'} disabled={busy}><option>Antes</option><option>Depois</option><option>Solicitação</option></select>
+      </label>}
       {kind==='ticket'&&resident&&<input type="hidden" name="phase" value="Solicitação"/>}
-      <input type="file" name="photo" aria-label="Selecionar fotografias" required multiple disabled={busy} accept="image/jpeg,image/png,image/webp"/><button className="btn secondary" disabled={busy}><ImagePlus size={16}/> {busy?'Enviando…':'Anexar'}</button>
+      <PhotoPicker files={files} onChange={setFiles} multiple disabled={busy}/>
+      {files.length>0&&<button className="btn primary photo-submit" disabled={busy}>{progress?'Enviando '+progress+' de '+files.length+'…':files.length===1?'Enviar foto':'Enviar '+files.length+' fotos'}</button>}
     </form>}
   </section>;
 }

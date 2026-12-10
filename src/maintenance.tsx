@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Camera, ClipboardList, Copy, ExternalLink, LayoutGrid, List, Plus, Wrench } from 'lucide-react';
+import { ClipboardList, Copy, ExternalLink, LayoutGrid, List, Plus, Wrench } from 'lucide-react';
 import { api, brl, copy, dateLabel, duration, hour } from './services';
+import { PhotoPicker } from './photo-picker';
 import { Badge, can, DataTable, Empty, ErrorNotice, Form, Info, Loading, Modal, options, PageTitle, Select, Success, type Field, type RecordData, type User, useData } from './ui';
 import { MediaGallery } from './records';
 
@@ -13,7 +14,7 @@ const formFields:Field[]=[
   {key:'description',label:'Descreva o problema',type:'textarea',required:true,wide:true}
 ];
 export function NewTicket({resident,profile,onClose,saved}:{resident:boolean;profile?:RecordData;onClose:()=>void;saved:()=>void}) {
-  const [created,setCreated]=useState<RecordData|null>(null),[file,setFile]=useState<File>(),[failure,setFailure]=useState('');
+  const [created,setCreated]=useState<RecordData|null>(null),[files,setFiles]=useState<File[]>([]),[failure,setFailure]=useState('');
   const staffList=useData<RecordData[]>(resident?null:'/maintenance/occupants');
   const fields=resident?formFields:[{key:'resident_id',label:'Morador e unidade',type:'select',options:(Array.isArray(staffList.data)?staffList.data:[]).filter(row=>row.unit_name).map(row=>({value:row.id,label:row.name+' · '+row.unit_name})),required:true} as Field,...formFields];
   return <Modal title={created?'Chamado registrado':'Novo chamado'} onClose={onClose}>
@@ -21,13 +22,13 @@ export function NewTicket({resident,profile,onClose,saved}:{resident:boolean;pro
       <><p>Confirme o envio no WhatsApp para avisar o zelador.</p><a className="btn primary" href={created.whatsapp} target="_blank" rel="noreferrer">Abrir WhatsApp <ExternalLink size={16}/></a></>:
       <Info>O zelador ainda não configurou um número de WhatsApp. O chamado está disponível no sistema.</Info>}<button className="btn secondary followup" onClick={onClose}>Fechar</button></>:
     <><ErrorNotice message={staffList.error}/>{profile&&<Info>Unidade confirmada: {profile.property_name} · {profile.unit_name}</Info>}
-      <Form fields={fields} initial={{priority:'Normal'}} button="Registrar chamado" after={<label className="field photo-field"><span><Camera size={16}/> Fotografia opcional</span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={event=>setFile(event.target.files?.[0])}/></label>} onSave={async value=>{
+      <Form fields={fields} initial={{priority:'Normal'}} button="Registrar chamado" after={<div className="photo-field"><PhotoPicker files={files} onChange={setFiles}/></div>} onSave={async value=>{
         const chat=resident?window.open('about:blank','_blank'):null;
         if(chat)chat.opener=null;
         try {
           const response=await api<RecordData>('/tickets','POST',value);
-          if(file){
-            const payload=new FormData();payload.append('phase','Solicitação');payload.append('photo',file);
+          if(files[0]){
+            const payload=new FormData();payload.append('phase','Solicitação');payload.append('photo',files[0]);
             try{await api('/media/ticket/'+response.ticket.id,'POST',payload);}catch(error){setFailure('Chamado salvo. Fotografia pendente: '+(error as Error).message);}
           }
           if(chat && response.whatsapp)chat.location.replace(response.whatsapp);

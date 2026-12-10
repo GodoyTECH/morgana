@@ -464,6 +464,7 @@ test('atendimento inicia o cronômetro do zelador, soma pausas e entra no relat�
   assert.equal(opened.work_timer,'started');
   const first=(await worker.get(range).expect(200)).body.active;
   assert.equal(first.maintenance_ticket_id,call.id);
+  assert.equal(first.hourly_rate,(await worker.get(range).expect(200)).body.settings.hourly_rate);
   await worker.post('/api/work/start').send({}).expect(409);
 
   await rows("UPDATE work_sessions SET started_at=now()-interval '20 minutes' WHERE id=$1",[first.id]);
@@ -489,11 +490,20 @@ test('atendimento inicia o cronômetro do zelador, soma pausas e entra no relat�
   assert.equal(Number((await worker.get(path)).body.work.seconds),elapsed);
 
   const clock=(await worker.post('/api/work/start').send({}).expect(201)).body;
+  assert.equal(clock.hourly_rate,first.hourly_rate);
   const next=await newTicket('Fixar interruptor');
   assert.equal((await worker.patch('/api/tickets/'+next.id).send({status:'Em andamento'}).expect(200)).body.work_timer,'already_running');
   await worker.patch('/api/tickets/'+next.id).send({status:'Concluído',resolution:'Interruptor fixado',outcome:'Testado'}).expect(200);
   assert.equal((await worker.get(range)).body.active.id,clock.id);
   await worker.post('/api/work/stop').send({}).expect(200);
+  await rows(`UPDATE work_sessions SET started_at=started_at-interval '2 hours',
+    ended_at=started_at-interval '90 minutes' WHERE id=$1`,[clock.id]);
+  const zelador=(await worker.get(range).expect(200)).body.days.find(day=>day.user_id===clock.user_id);
+  assert.equal(zelador.seconds,initial+elapsed+1800);
+  for(const manager of [admin,owner]){
+    const scoped=(await manager.get(range+'&user_id='+clock.user_id).expect(200)).body.days;
+    assert.deepEqual(scoped,[zelador]);
+  }
 });
 
 test('serviço antigo pode entrar no relatório sem repetir o tempo do cronômetro',async()=>{

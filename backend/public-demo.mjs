@@ -37,5 +37,9 @@ export function publicDemo() {
       status:['Aberto','Em andamento','Em análise','Concluído'][index],
       created_at:shiftDays(today,-index)+'T11:30:00Z'};
   });
-  return {today,properties,units,residents,rent,requests,work:[{work_date:today,seconds:14400}],activity:[]};
+  const work=[{work_date:today,seconds:14400,gross:80,sessions:[
+    {ended_at:today,seconds:10800},
+    {ended_at:today,seconds:3600,maintenance_ticket_id:requests[3].id}
+  ]}];
+  return {today,properties,units,residents,rent,requests,work,activity:[]};
 }

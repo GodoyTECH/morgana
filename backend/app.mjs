@@ -14,7 +14,15 @@ import { appProfiles, profileForRole } from './app-profile.mjs';
 export const app = express();
 app.disable('x-powered-by');
 if (process.env.NETLIFY) app.set('trust proxy',1);
-app.use(helmet({contentSecurityPolicy:{directives:{upgradeInsecureRequests:process.env.NODE_ENV==='production'?[]:null, styleSrc:["'self'","'unsafe-inline'"], scriptSrc:["'self'"]}}, strictTransportSecurity:process.env.NODE_ENV==='production'}));
+app.use(helmet({
+  contentSecurityPolicy:{directives:{
+    upgradeInsecureRequests:process.env.NODE_ENV==='production'?[]:null,
+    styleSrc:["'self'","'unsafe-inline'"],
+    scriptSrc:["'self'"],
+    imgSrc:["'self'",'data:','blob:']
+  }},
+  strictTransportSecurity:process.env.NODE_ENV==='production'
+}));
 const api=express.Router();
 app.use('/api/app/:profile',(req,res,next)=>{
   const profile=req.params.profile;

@@ -1,4 +1,5 @@
 import { appUrl } from './app-profile';
+import { total, workTotals } from './work-summary';
 import { useEffect, useState } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight, Clock3, Copy, Download, Play, Plus, Square, Trash2 } from 'lucide-react';
 import { api, addDays, brl, copy, csv, dateLabel, dayKey, duration, hour, periodLabel } from './services';
@@ -10,27 +11,29 @@ const changeMonth=(month:string,delta:number)=>{
   const date=new Date(month+'-15T12:00:00Z');date.setUTCMonth(date.getUTCMonth()+delta);return date.toISOString().slice(0,7);
 };
 const workPath=(from:string,to:string)=>'/work?from='+from+'&to='+to;
-const total=(list:RecordData[],key:string)=>list.reduce((sum,row)=>sum+Number(row[key]||0),0);
 const workSource=(row:RecordData)=>row.ticket_number?'Manutenção MK-'+String(row.ticket_number).padStart(6,'0'):'Cronômetro';
 function countedTime(row:RecordData) {
   if(!row.ended_at)return 'Em andamento';
   if(row.covered_seconds)return duration(row.seconds)+' · '+duration(row.covered_seconds)+' já contabilizado';
   return duration(row.seconds);
 }
-function workTotals(days:RecordData[]) {
-  return {seconds:total(days,'seconds'),sessions:days.flatMap(x=>x.sessions).filter(x=>x.ended_at).length,gross:total(days,'gross'),deductions:total(days,'deductions'),net:total(days,'net'),rent:total(days,'rent'),personal:total(days,'personal'),debt:total(days,'debt')};
-}
-function Financial({days}:{days:RecordData[]}) {
+function Financial({days,showSources=false}:{days:RecordData[];showSources?:boolean}) {
   const value=workTotals(days);
-  return <div className="simple-metrics work-metrics">{[
+  return <><div className="simple-metrics work-metrics">{[
     ['Horas trabalhadas',duration(value.seconds)],['Valor bruto',brl(value.gross)],['Descontos',brl(value.deductions)],
     [value.net<0?'Saldo devedor':'Valor líquido',brl(Math.abs(value.net))],
     ['Aluguel',brl(value.rent)],['Pagamento pessoal',brl(value.personal)]
-  ].map(([label,amount])=><div className="card" key={label}><span>{label}</span><strong>{amount}</strong></div>)}</div>;
+  ].map(([label,amount])=><div className="card" key={label}><span>{label}</span><strong>{amount}</strong></div>)}</div>
+    {showSources&&<dl className="work-hour-sources">
+      <div><dt>Cronômetro</dt><dd>{duration(value.clockSeconds)}</dd></div>
+      <div><dt>Atendimentos</dt><dd>{duration(value.maintenanceSeconds)}</dd></div>
+    </dl>}
+  </>;
 }
-export function Work({user,view}:{user:User;view:'clock'|'calendar'|'discounts'}) {
+export function Work({user,view,initialMonth,initialWorker}:{user:User;view:'clock'|'calendar'|'discounts';initialMonth?:string|null;initialWorker?:string|null}) {
   const today=dayKey();
-  const [month,setMonth]=useState(today.slice(0,7)),[selected,setSelected]=useState(today),[edit,setEdit]=useState<RecordData|null>(null),[message,setMessage]=useState(''),[failure,setFailure]=useState(''),[busy,setBusy]=useState(false);
+  const [month,setMonth]=useState(initialMonth&&/^\d{4}-(0[1-9]|1[0-2])$/.test(initialMonth)?initialMonth:today.slice(0,7)),[selected,setSelected]=useState(today),[edit,setEdit]=useState<RecordData|null>(null),[message,setMessage]=useState(''),[failure,setFailure]=useState(''),[busy,setBusy]=useState(false);
+  const [worker,setWorker]=useState(user.role==='caretaker'?'':initialWorker||'');
   const source=useData<RecordData>(workPath(month+'-01',endMonth(month)));
   const requests=useData<RecordData[]>('/tickets');
   const [now,setNow]=useState(Date.now());
@@ -43,7 +46,9 @@ export function Work({user,view}:{user:User;view:'clock'|'calendar'|'discounts'}
     const timer=window.setInterval(()=>setNow(Date.now()),250);
     return ()=>window.clearInterval(timer);
   },[active]);
-  const days=source.data?.days||[];
+  const workers:RecordData[]=source.data?.workers||[];
+  const selectedWorker=workers.some(person=>person.id===worker)?worker:'';
+  const days:RecordData[]=(source.data?.days||[]).filter((day:RecordData)=>!selectedWorker||day.user_id===selectedWorker);
   const selectedDays=days.filter((row:RecordData)=>row.work_date===selected);
   const selectedTickets=(requests.data||[]).filter(row=>row.closed_at&&dayKey(new Date(row.closed_at))===selected&&row.status==='Concluído');
   const sessions=days.flatMap((row:RecordData)=>row.sessions.map((item:RecordData)=>({...item,name:row.name})));
@@ -67,7 +72,11 @@ export function Work({user,view}:{user:User;view:'clock'|'calendar'|'discounts'}
     {source.data&&<>
       {view==='clock'&&<section className="card checkpoint"><div><span className="metric-icon gold"><Clock3 size={23}/></span><div><h2>{active?(active.maintenance_ticket_id?'Atendimento em andamento':'Trabalho em andamento'):'Sessão de trabalho'}</h2><p>{active?'Iniciada em '+dateLabel(active.started_at)+' às '+hour(active.started_at):'Valor configurado: '+brl(source.data.settings.hourly_rate)+' por hora'}</p></div></div><strong>{duration(active?(now+offset-Date.parse(active.started_at))/1000:0)}</strong>
         {(user.role==='admin'||user.role==='caretaker')&&<button className="btn primary" disabled={busy} onClick={()=>action(()=>api('/work/'+(active?'stop':'start'),'POST'),active?'Sessão finalizada.':'Sessão iniciada.')}>{active?<Square size={17}/>:<Play size={17}/>} {active?'Finalizar trabalho':'Iniciar trabalho'}</button>}</section>}
-      <div className="toolbar split"><div className="month-nav"><button className="icon-btn" aria-label="Mês anterior" onClick={()=>move(-1)}><ChevronLeft size={19}/></button><strong>{periodLabel(month)}</strong><button className="icon-btn" aria-label="Próximo mês" onClick={()=>move(1)}><ChevronRight size={19}/></button></div><label className="month-input"><CalendarDays size={18}/><input type="month" aria-label="Selecionar mês e ano" value={month} onChange={event=>{if(event.target.value){setMonth(event.target.value);setSelected(event.target.value+'-01');}}}/></label></div>
+      <div className="toolbar split"><div className="month-nav"><button className="icon-btn" aria-label="Mês anterior" onClick={()=>move(-1)}><ChevronLeft size={19}/></button><strong>{periodLabel(month)}</strong><button className="icon-btn" aria-label="Próximo mês" onClick={()=>move(1)}><ChevronRight size={19}/></button></div><label className="month-input"><CalendarDays size={18}/><input type="month" aria-label="Selecionar mês e ano" value={month} onChange={event=>{if(event.target.value){setMonth(event.target.value);setSelected(event.target.value+'-01');}}}/></label>
+        {view==='clock'&&user.role!=='caretaker'&&<Select label="Profissional" value={selectedWorker} onChange={setWorker} options={[
+          {value:'',label:'Toda a equipe'},...workers.map(person=>({value:person.id,label:person.name}))
+        ]}/>}
+      </div>
       {view==='calendar'?<div className="calendar-layout"><section className="card panel calendar">
         <div className="calendar-grid">{['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'].map(name=><b key={name}>{name}</b>)}
         {Array.from({length:monthOffset},(_,i)=><span key={'offset'+i}/>)}
@@ -82,7 +91,7 @@ export function Work({user,view}:{user:User;view:'clock'|'calendar'|'discounts'}
           ...row.discounts.map((item:RecordData)=><li key={item.id}>{item.reason} · {brl(item.amount)} {item.notes&&'· '+item.notes}</li>)
         ])}</ul>{selectedTickets.length>0&&<><h3>Serviços concluídos</h3><ul className="plain-list">{selectedTickets.map(item=><li key={item.id}>{item.protocol} · {item.resolution}</li>)}</ul></>}</>:<Empty title="Dia sem atividades" description="Selecione outro dia para consultar os registros."/>}
       </section></div>:<>
-      <Financial days={days}/>
+      <Financial days={days} showSources={view==='clock'}/>
       <section className="card panel"><div className="panel-header"><div><h2>{view==='discounts'?'Lançamentos do período':'Sessões do período'}</h2><p>{periodLabel(month)}</p></div></div>
         {view==='discounts'?<DataTable items={discounts} columns={[{label:'Data',render:x=>dateLabel(x.work_date)},{label:'Zelador',key:'name'},{label:'Motivo',key:'reason'},{label:'Observação',key:'notes'},{label:'Valor',render:x=>brl(x.amount)}]}
           actions={row=><div className="row-actions"><button className="btn small secondary" onClick={()=>setEdit(row)}>Editar</button><button className="icon-btn" aria-label="Excluir desconto" disabled={busy} onClick={()=>{if(confirm('Excluir este desconto do cálculo?'))void action(()=>api('/discounts/'+row.id,'DELETE'),'Desconto excluído.');}}><Trash2 size={16}/></button></div>}/>:

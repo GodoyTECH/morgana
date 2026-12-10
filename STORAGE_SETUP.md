@@ -1,6 +1,16 @@
 # Armazenamento de imagens
 
-Crie um bucket privado no Supabase e configure `SUPABASE_URL`, `SUPABASE_BUCKET` e `SUPABASE_SERVICE_ROLE_KEY` no ambiente das Functions. Preserve a chave no servidor. O adaptador faz chamadas HTTPS ao bucket pelo backend e mantém URLs privadas sem expor a chave na interface.
+No projeto do Supabase, abra **Storage → New bucket**. Use o nome `morgana-photos` e deixe **Public bucket** desativado. Se configurar os tipos de arquivo aceitos, permita `image/jpeg`, `image/png` e `image/webp`.
+
+No Netlify, abra **Project configuration → Environment variables** e crie estas variáveis com o escopo **Functions** e o contexto **Production**.
+
+| Variável | Valor |
+|---|---|
+| `SUPABASE_URL` | URL do projeto, como `https://seu-projeto.supabase.co` |
+| `SUPABASE_BUCKET` | `morgana-photos` |
+| `SUPABASE_SERVICE_ROLE_KEY` | Chave legada `service_role` em **Project Settings → API Keys** no Supabase. Marque **Contains secret values** no Netlify. |
+
+Após salvar, gere um novo deploy no Netlify. A conexão com o Neon continua em `DATABASE_URL`. O backend acessa o bucket privado e autoriza cada leitura de imagem.
 
 A interface aceita JPEG, PNG e WebP de até 4 MB por arquivo, com verificação do formato no backend. A interface pode selecionar várias fotografias e envia um arquivo por requisição. O painel permite consultar e ordenar fotos e remover as imagens de imóveis e anúncios. As fotos de chamados ficam preservadas como parte do histórico. O acesso público a fotos de anúncios é reavaliado em cada leitura.
 

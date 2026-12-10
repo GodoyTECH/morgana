@@ -4,9 +4,9 @@ import { api } from './services';
 import { can, DataTable, ErrorNotice, Fields, Form, Info, Loading, Modal, PageTitle, readForm, Success, type Field, type RecordData, type User, useData } from './ui';
 
 const sectionFields:Record<string,Field[]>={
+  work:[{key:'hourly_rate',label:'Valor padrão por hora (R$)',type:'number',min:0,step:.01,required:true},{key:'rent_percent',label:'Percentual para aluguel (%)',type:'number',min:0,max:100,step:.01,required:true}],
   contact:[{key:'caretaker_phone',label:'WhatsApp do zelador (com DDI)',type:'tel'},{key:'public_phone',label:'WhatsApp da vitrine (com DDI)',type:'tel'},{key:'public_email',label:'E-mail público',type:'email'}],
-  pix:[{key:'key',label:'Chave PIX'},{key:'key_type',label:'Tipo de chave'},{key:'beneficiary',label:'Favorecido'},{key:'bank',label:'Instituição financeira'},{key:'instructions',label:'Instruções para o morador',type:'textarea',wide:true}],
-  work:[{key:'hourly_rate',label:'Valor por hora (R$)',type:'number',min:0,step:.01,required:true},{key:'rent_percent',label:'Percentual para aluguel (%)',type:'number',min:0,max:100,step:.01,required:true}]
+  pix:[{key:'key',label:'Chave PIX'},{key:'key_type',label:'Tipo de chave'},{key:'beneficiary',label:'Favorecido'},{key:'bank',label:'Instituição financeira'},{key:'instructions',label:'Instruções para o morador',type:'textarea',wide:true}]
 };
 const sectionTitles:Record<string,string>={contact:'Contatos',pix:'Dados PIX',work:'Remuneração do zelador'};
 const permissions=[
@@ -32,8 +32,9 @@ export function Settings({user}:{user:User}) {
         try{await api('/settings','PUT',data);source.reload();setMessage('Configurações salvas.');}catch(failure){setError((failure as Error).message);}finally{setBusy(false);}
       }}>
       {Object.entries(sectionFields).map(([key,fields])=><section className="card panel" key={key}><div className="panel-header"><h2>{sectionTitles[key]}</h2></div>
+        {key==='work'&&<Info>Esta é a tarifa padrão para novas sessões do cronômetro e novos atendimentos. Cada sessão usa o valor registrado quando começa.</Info>}
         <fieldset disabled={!writable}><Fields fields={fields} initial={source.data?.[key]}/></fieldset>
-        {key==='work'&&<Info>O percentual restante é reservado ao pagamento pessoal. Sessões e dias anteriores preservam as configurações registradas.</Info>}
+        {key==='work'&&<p className="muted">O percentual restante é reservado para o pagamento pessoal.</p>}
       </section>)}
       {writable&&<div className="form-actions"><button className="btn primary" disabled={busy}>{busy?'Salvando…':'Salvar configurações'}</button></div>}</form>
       <section className="card panel"><div className="panel-header"><div><h2>Contas da equipe</h2><p>Acessos de operação e gestão</p></div>{user.role==='admin'&&<button className="btn secondary" onClick={()=>setEdit({})}><Plus size={17}/> Nova conta</button>}</div>
