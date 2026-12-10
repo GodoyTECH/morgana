@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ClipboardList, Copy, ExternalLink, LayoutGrid, List, Plus, Wrench } from 'lucide-react';
-import { api, brl, copy, dateLabel, duration, hour } from './services';
+import { api, brl, copy, dateLabel, duration, hour, localClock } from './services';
 import { PhotoPicker } from './photo-picker';
 import { Badge, can, DataTable, Empty, ErrorNotice, Form, Info, Loading, Modal, options, PageTitle, Select, Success, type Field, type RecordData, type User, useData } from './ui';
 import { MediaGallery } from './records';
@@ -46,9 +46,6 @@ const serviceFields:Field[]=[
   {key:'work_end',label:'Fim do serviço',type:'datetime-local',step:1,required:true}
 ];
 const serviceRate:Field={key:'hourly_rate',label:'Valor por hora do chamado (R$)',type:'number',min:0,max:9999999999.99,step:.01,wide:true};
-const localClock = (value: string | Date) => new Intl.DateTimeFormat('sv-SE',{
-  timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'
-}).format(new Date(value)).replace(' ','T');
 
 export function TicketDetail({id,user,onClose,saved}:{id:string;user:User;onClose:()=>void;saved:()=>void}) {
   const source=useData<RecordData>('/tickets/'+id);

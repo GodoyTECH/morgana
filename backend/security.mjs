@@ -84,7 +84,9 @@ export function staff(req, _res, next) {
   const path = req.path.replace(/\/$/,'');
   const ticketUpdate = req.method==='PATCH' && /^\/tickets\/[^/]+$/.test(path);
   const ticketWork = req.method==='POST' && /^\/tickets\/[^/]+\/work$/.test(path);
-  if (req.user.role === 'resident' || (req.user.role==='caretaker' && !operations.has(path) && !ticketUpdate && !ticketWork)) {
+  const sessionCorrection = req.method==='PATCH' && /^\/work\/sessions\/[^/]+$/.test(path);
+  const advance = req.method==='POST' && path==='/work/advances';
+  if (req.user.role === 'resident' || (req.user.role==='caretaker' && !operations.has(path) && !ticketUpdate && !ticketWork && !sessionCorrection && !advance)) {
     throw new HttpError(403, 'Acesso restrito à administração.');
   }
   next();

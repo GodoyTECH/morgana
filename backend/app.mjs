@@ -1,4 +1,4 @@
-import { ensureWorkDay, recordServiceHours, startWorkSession, workInterval } from './work-hours.mjs';
+import { correctWorkSession, ensureWorkDay, recordServiceHours, sessionCorrection, startWorkSession, workInterval } from './work-hours.mjs';
 import express from 'express';
 import helmet from 'helmet';
 import bcrypt from 'bcryptjs';
@@ -203,8 +203,8 @@ api.post('/residents/:id/account',write('manage_rentals'),async(req,res)=>{
 });
 
 api.get('/reports/finance',async (req,res)=>{
-  const range=z.object({from:day,to:day}).parse(req.query);
-  if(range.from>range.to) throw new HttpError(400,'A data inicial deve ser anterior ou igual à data final.');
+  const range=req.query.period==='all'?{from:null,to:null}:z.object({from:day,to:day}).parse(req.query);
+  if(range.from&&range.to&&range.from>range.to) throw new HttpError(400,'A data inicial deve ser anterior ou igual à data final.');
   const [due,payments]=await Promise.all([
     charges(null,null,range),
     rows(`SELECT pay.id,pay.paid_on::text,pay.amount,c.due_on::text,r.name AS resident_name,
@@ -212,7 +212,8 @@ api.get('/reports/finance',async (req,res)=>{
       FROM rental_payments pay JOIN rental_charges c ON c.id=pay.charge_id
       JOIN leases l ON l.id=c.lease_id JOIN residents r ON r.id=l.resident_id
       JOIN units u ON u.id=l.unit_id JOIN properties p ON p.id=u.property_id
-      WHERE pay.paid_on BETWEEN $1 AND $2 ORDER BY pay.paid_on DESC,pay.id`,[range.from,range.to])
+      WHERE pay.paid_on BETWEEN coalesce($1::date,'-infinity') AND coalesce($2::date,'infinity')
+      ORDER BY pay.paid_on DESC,pay.id`,[range.from,range.to])
   ]);
   res.json({due,payments});
 });
@@ -331,10 +332,11 @@ api.patch('/tickets/:id/work',write('manage_settings'),async (req,res)=>{
 api.get('/work',async(req,res)=>{
   const today=localDate();
   const query=z.object({from:day.default(today.slice(0,8)+'01'),to:day.default(today),user_id:identifier.optional()}).parse(req.query);
-  if(query.from>query.to || Date.parse(query.to)-Date.parse(query.from)>366*86400000) throw new HttpError(400,'Selecione um período de até um ano.');
+  const all=req.query.period==='all';
+  if(!all&&(query.from>query.to || Date.parse(query.to)-Date.parse(query.from)>366*86400000)) throw new HttpError(400,'Selecione um período de até um ano ou use Todos os meses.');
   const worker = req.user.role==='caretaker'?req.user.id:query.user_id;
   const [days,[active],workers,[settings]]=await Promise.all([
-    workReport(query.from,query.to,worker),
+    workReport(all?null:query.from,all?null:query.to,worker),
     rows('SELECT * FROM work_sessions WHERE user_id=$1 AND ended_at IS NULL',[req.user.id]),
     rows("SELECT id,name FROM users WHERE role IN ('admin','caretaker') AND ($1::uuid IS NULL OR id=$1) ORDER BY name",[req.user.role==='caretaker'?req.user.id:null]),
     rows('SELECT hourly_rate,rent_percent FROM work_settings')
@@ -355,7 +357,43 @@ api.post('/work/stop',workCheckpoint,async (req,res)=>{
     return entry;
   }));
 });
-const discount=z.object({user_id:identifier,work_date:day,amount:money.refine(value=>value>0,'Informe um valor positivo.'),reason:short(),notes:optional()});
+api.patch('/work/sessions/:id',workCheckpoint,async(req,res)=>{
+  const id=identifier.parse(req.params.id);
+  const input=sessionCorrection.parse(req.body);
+  res.json(await transaction(db=>correctWorkSession(db,req.user.id,id,input)));
+});
+const discountDetails=z.object({work_date:day,amount:money.refine(value=>value>0,'Informe um valor positivo.'),notes:optional()});
+const discount=discountDetails.extend({user_id:identifier,reason:short()});
+api.post('/work/advances',workCheckpoint,async(req,res)=>{
+  const input=discountDetails.extend({id:identifier}).parse(req.body);
+  const userId=req.user.id;
+  if(input.work_date>localDate())throw new HttpError(400,'Informe a data em que o adiantamento foi recebido.');
+  const entry=await transaction(async db=>{
+    await ensureWorkDay(db,userId,input.work_date);
+    const [advance]=await rows(`INSERT INTO work_discounts(id,user_id,work_date,amount,reason,notes,created_by)
+      VALUES($1,$2,$3,$4,'Adiantamento',$5,$2) ON CONFLICT(id) DO NOTHING RETURNING *`,
+    [input.id,userId,input.work_date,input.amount,input.notes],db);
+    if(!advance){
+      const [existing]=await rows(`SELECT * FROM work_discounts WHERE id=$1 AND user_id=$2 AND work_date=$3
+        AND amount=$4 AND reason='Adiantamento' AND notes=$5 AND deleted_at IS NULL`,
+      [input.id,userId,input.work_date,input.amount,input.notes],db);
+      if(!existing)throw new HttpError(409,'Este lançamento já foi processado. Confira os adiantamentos do dia.');
+      return existing;
+    }
+    await audit(db,userId,'create','work_discounts',advance.id,{next:advance});
+    return advance;
+  });
+  result(res,entry);
+});
+api.get('/work/history',async(_req,res)=>{
+  res.json(await rows(`SELECT a.id,a.entity,a.action,a.created_at,a.detail,actor.name AS autor,
+    worker.id AS zelador_id,worker.name AS zelador,coalesce(ws.work_date,wd.work_date)::text AS work_date,wd.reason,wd.amount
+    FROM activity_logs a JOIN users actor ON actor.id=a.actor_id
+    LEFT JOIN work_sessions ws ON a.entity='work_sessions' AND ws.id=a.entity_id
+    LEFT JOIN work_discounts wd ON a.entity='work_discounts' AND wd.id=a.entity_id
+    JOIN users worker ON worker.id=coalesce(ws.user_id,wd.user_id)
+    WHERE worker.role='caretaker' ORDER BY a.created_at DESC,a.id DESC`));
+});
 const persistDiscount=async(req,res)=>{
   const id=req.params.id?identifier.parse(req.params.id):null;
   const input=discount.parse(req.body);

@@ -51,6 +51,8 @@ div.table-link:hover b{text-decoration:none}
 .photo-preview .icon-btn,.photo-submit{min-height:44px}
 .photo-preview .icon-btn{width:44px;flex:none}
 .media-gallery .notice{overflow-wrap:anywhere}
+.work-history-detail{display:grid;gap:5px;min-width:0;overflow-wrap:anywhere}
+.work-history-detail small{color:var(--muted)}
 @media(max-width:680px){
   .dashboard-hours-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
   .dashboard-hours-grid>div{padding:9px}

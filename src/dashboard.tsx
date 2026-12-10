@@ -19,7 +19,7 @@ const lastDay=(month:string)=>new Date(Date.UTC(Number(month.slice(0,4)),Number(
 export function Dashboard({go,demo=false}:{go?:(path:string)=>void;demo?:boolean}) {
   const {data,error}=useData<RecordData>(demo?'/demo':'/dashboard');
   const [property,setProperty]=useState(''),[period,setPeriod]=useState(dayKey().slice(0,7)),[worker,setWorker]=useState('');
-  const work=useData<RecordData>(demo?null:'/work?from='+period+'-01&to='+lastDay(period));
+  const work=useData<RecordData>(demo?null:'/work?from='+period+'-01&to='+lastDay(period),30000);
   if(error)return <ErrorNotice message={error}/>;
   if(!data)return <Loading/>;
   const Metric=go?'button':'div';

@@ -15,12 +15,13 @@ import { FirstAccess, ManagementRecovery } from './setup';
 import { Leases, Records, Rentals } from './records';
 import { Maintenance, ResidentPortal } from './maintenance';
 import { Reports, Work } from './work';
+import { WorkHistory } from './work-history';
 import { ChangePassword, Settings } from './settings';
 import { Privacy, PublicCatalog } from './public';
 
 const adminNav=[
   {title:'Gestão',items:[['/','Visão geral',LayoutDashboard],['/imoveis','Imóveis',Building2],['/unidades','Unidades',DoorOpen],['/moradores','Moradores',Users],['/locacoes','Locações',Receipt],['/alugueis','Aluguéis',Wallet],['/anuncios','Anúncios',Tags]]},
-  {title:'Operação',items:[['/manutencao','Manutenção',Wrench],['/horas','Controle de horas',Clock3],['/calendario','Calendário',CalendarDays],['/descontos','Descontos',Receipt],['/relatorios','Relatórios',FileBarChart2]]},
+  {title:'Operação',items:[['/manutencao','Manutenção',Wrench],['/horas','Controle de horas',Clock3],['/calendario','Calendário',CalendarDays],['/descontos','Descontos',Receipt],['/relatorios','Relatórios',FileBarChart2],['/zelador','Zelador',Users]]},
   {title:'Sistema',items:[['/configuracoes','Configurações',Settings2]]}
 ] as const;
 const residentNav=[{title:'Meu portal',items:[['/portal','Minha unidade',Home],['/portal/suporte','Meu suporte',Wrench]]}] as const;
@@ -104,6 +105,7 @@ function App(){
     case '/calendario': content=<Work key="calendar" user={user} view="calendar"/>;break;
     case '/descontos': content=<Work key="discounts" user={user} view="discounts"/>;break;
     case '/relatorios': content=<Reports/>;break;
+    case '/zelador': content=<WorkHistory/>;break;
     case '/configuracoes': content=<Settings user={user}/>;break;
     default: content=<Dashboard go={go}/>;
   }

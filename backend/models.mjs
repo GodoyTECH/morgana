@@ -96,7 +96,7 @@ export async function serviceHoursAvailable(db) {
   return schema.available;
 }
 export async function workReport(from, to, userId = null) {
-  const args = [from,to,userId];
+  const args = [from??'-infinity',to??'infinity',userId];
   const sessionSource = await serviceHoursAvailable() ? 'work_session_hours' : 'work_sessions';
   const days = await rows(`SELECT d.work_date::text,d.user_id,d.rent_percent,u.name,
     COALESCE((SELECT jsonb_agg(to_jsonb(s) ORDER BY s.started_at) FROM ${sessionSource} s WHERE s.user_id=d.user_id AND s.work_date=d.work_date),'[]') AS sessions,

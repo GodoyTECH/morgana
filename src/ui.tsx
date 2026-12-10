@@ -5,7 +5,7 @@ import { api } from './services';
 
 export type RecordData = Record<string, any>;
 export type User = {id:string;name:string;email:string;role:'admin'|'owner'|'caretaker'|'resident';permissions:string[];must_change_password:boolean};
-export function useData<T>(path: string | null) {
+export function useData<T>(path: string | null, refreshMs?:number) {
   const [result,setResult]=useState<{path:string;data:T}>();
   const [failure,setFailure]=useState<{path:string;message:string}>();
   const [revision,setRevision]=useState(0);
@@ -16,6 +16,13 @@ export function useData<T>(path: string | null) {
     api<T>(path).then(data=>{if(!stale)setResult({path,data});}).catch((error:Error)=>{if(!stale)setFailure({path,message:error.message});});
     return ()=>{stale=true;};
   },[path,revision]);
+  useEffect(()=>{
+    if(!path||!refreshMs)return;
+    const refresh=()=>{if(!document.hidden)setRevision(number=>number+1);};
+    const timer=window.setInterval(refresh,refreshMs);
+    window.addEventListener('focus',refresh);
+    return ()=>{window.clearInterval(timer);window.removeEventListener('focus',refresh);};
+  },[path,refreshMs]);
   return {data:result?.path===path?result.data:undefined,error:failure?.path===path?failure.message:'',reload:()=>setRevision(number=>number+1)};
 }
 export function Brand({compact=false}:{compact?:boolean}) {

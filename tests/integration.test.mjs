@@ -550,3 +550,55 @@ test('serviço antigo pode entrar no relatório sem repetir o tempo do cronômet
   assert.equal(session.covered_seconds,1800);
   assert.equal(session.gross,30);
 });
+
+test('zelador corrige as próprias horas, lança adiantamento e a gestão consulta todo o histórico',async()=>{
+  const worker=await login('zelador');
+  const workerId=(await worker.get('/api/session')).body.user.id;
+  const adminId=(await admin.get('/api/session')).body.user.id;
+  const base=new Date(Date.parse(localDate()+'T12:00:00Z')-500*86400000).toISOString().slice(0,10);
+  const editedDate=new Date(Date.parse(base+'T12:00:00Z')+86400000).toISOString().slice(0,10);
+  await rows('INSERT INTO work_days(user_id,work_date,rent_percent) VALUES($1,$2,50)',[workerId,base]);
+  const [session]=await rows(`INSERT INTO work_sessions(user_id,work_date,started_at,ended_at,hourly_rate)
+    VALUES($1,$2,$3,$4,25) RETURNING id`,[workerId,base,base+'T09:00-03:00',base+'T11:00-03:00']);
+  const path='/api/work/sessions/'+session.id;
+  const correction={start:editedDate+'T09:00',end:editedDate+'T12:00',hourly_rate:30};
+  await admin.patch(path).send(correction).expect(404);
+  await resident.patch(path).send(correction).expect(403);
+  await worker.patch(path).send({...correction,end:editedDate+'T08:00'}).expect(400);
+  await worker.patch(path).send(correction).expect(200);
+  await worker.patch(path).send(correction).expect(200);
+
+  const [other]=await rows(`INSERT INTO work_sessions(user_id,work_date,started_at,ended_at,hourly_rate)
+    VALUES($1,$2,$3,$4,30) RETURNING id`,[workerId,editedDate,editedDate+'T13:00-03:00',editedDate+'T14:00-03:00']);
+  await worker.patch('/api/work/sessions/'+other.id).send({...correction,start:editedDate+'T11:00'}).expect(409);
+
+  const advance={id:crypto.randomUUID(),work_date:editedDate,amount:40,notes:'Adiantamento de teste',user_id:adminId};
+  await resident.post('/api/work/advances').send(advance).expect(403);
+  await worker.post('/api/work/advances').send(advance).expect(201);
+  await worker.post('/api/work/advances').send(advance).expect(201);
+  await worker.get('/api/work/history').expect(403);
+  const history=(await admin.get('/api/work/history').expect(200)).body;
+  const corrections=history.filter(row=>row.action==='correct-work-session'&&row.work_date===editedDate);
+  assert.equal(corrections.length,1);
+  assert.equal(corrections[0].detail.previous.hourly_rate,'25.00');
+  assert.equal(corrections[0].detail.next.hourly_rate,'30.00');
+  assert.equal(history.filter(row=>row.reason==='Adiantamento'&&row.work_date===editedDate).length,1);
+
+  const all=(await admin.get('/api/work?period=all&user_id='+workerId).expect(200)).body;
+  const day=all.days.find(item=>item.work_date===editedDate);
+  assert.equal(day.seconds,14400);
+  assert.equal(day.gross,120);
+  assert.equal(day.net,80);
+  assert.equal(day.discounts[0].user_id,workerId);
+  const own=(await worker.get('/api/work?period=all&user_id='+adminId).expect(200)).body;
+  assert.deepEqual(own.days,all.days);
+  assert.ok(!(await admin.get('/api/work').expect(200)).body.days.some(item=>item.work_date===editedDate));
+
+  const [oldCharge]=await rows(`INSERT INTO rental_charges(lease_id,month,due_on,base,fees,discount)
+    SELECT lease_id,$1,$2,300,0,0 FROM rental_charges LIMIT 1 RETURNING id`,[base.slice(0,8)+'01',base]);
+  await rows('INSERT INTO rental_payments(charge_id,paid_on,amount,recorded_by) VALUES($1,$2,200,$3)',[oldCharge.id,base,adminId]);
+  const finance=(await owner.get('/api/reports/finance?period=all').expect(200)).body;
+  assert.ok(finance.due.some(item=>item.id===oldCharge.id));
+  assert.ok(finance.payments.some(item=>item.paid_on===base&&Number(item.amount)===200));
+  await resident.get('/api/reports/finance?period=all').expect(403);
+});
