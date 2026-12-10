@@ -87,7 +87,7 @@ function App(){
   const caretaker=user.role==='caretaker';
   const nav=resident?residentNav:caretaker?caretakerNav:adminNav;
   const current=resident?(path==='/portal/suporte'?path:'/portal'):
-    caretaker?(caretakerNav[0].items.some(([route])=>path===route)?path:'/manutencao'):
+    caretaker?(caretakerNav[0].items.some(([route])=>path===route)?path:'/horas'):
     path==='/entrar'?'/':path;
   const label=nav.flatMap(group=>group.items.map(([p,l])=>({p,l}))).find(item=>item.p===current)?.l||'Painel';
   const query=new URLSearchParams(location.split('?')[1]);

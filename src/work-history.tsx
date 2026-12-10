@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { appUrl } from './app-profile';
 import { brl, dateLabel, hour } from './services';
 import { DataTable, ErrorNotice, Loading, PageTitle, Select, type RecordData, useData } from './ui';
 
@@ -21,11 +22,12 @@ export function WorkHistory() {
   const entries=source.data||[];
   const workers=Array.from(new Map(entries.map(row=>[row.zelador_id,row.zelador])));
   return <>
-    <PageTitle title="Zelador" description="Acompanhe as sessões, alterações de horas e descontos registrados." actions={
+    <PageTitle title="Zelador" description="Acompanhe as sessões, alterações de horas e descontos registrados." actions={<>
+      <a href={appUrl('/horas')} className="btn secondary">Ver sessões</a>
       <Select label="Zelador" value={worker} onChange={setWorker} options={[
         {value:'',label:'Todos os zeladores'},...workers.map(([value,label])=>({value,label}))
       ]}/>
-    }/>
+    </>}/>
     <ErrorNotice message={source.error}/>
     {!source.data&&!source.error&&<Loading/>}
     {source.data&&<section className="card panel">

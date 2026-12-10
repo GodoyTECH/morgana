@@ -19,7 +19,8 @@ const lastDay=(month:string)=>new Date(Date.UTC(Number(month.slice(0,4)),Number(
 export function Dashboard({go,demo=false}:{go?:(path:string)=>void;demo?:boolean}) {
   const {data,error}=useData<RecordData>(demo?'/demo':'/dashboard');
   const [property,setProperty]=useState(''),[period,setPeriod]=useState(dayKey().slice(0,7)),[worker,setWorker]=useState('');
-  const work=useData<RecordData>(demo?null:'/work?from='+period+'-01&to='+lastDay(period),30000);
+  const [hoursPeriod,setHoursPeriod]=useState('all');
+  const work=useData<RecordData>(demo?null:hoursPeriod==='all'?'/work?period=all':'/work?from='+period+'-01&to='+lastDay(period),30000);
   if(error)return <ErrorNotice message={error}/>;
   if(!data)return <Loading/>;
   const Metric=go?'button':'div';
@@ -37,6 +38,10 @@ export function Dashboard({go,demo=false}:{go?:(path:string)=>void;demo?:boolean
   const overdue=thisRent.filter((item:RecordData)=>item.balance>0&&item.due_on<data.today);
   const workDays:RecordData[]=demo?data.work.filter((item:RecordData)=>item.work_date.startsWith(period)):work.data?.days||[];
   const totals=workTotals(workDays.filter(day=>!worker||day.user_id===worker));
+  const workParams=new URLSearchParams();
+  if(hoursPeriod==='month')workParams.set('mes',period);
+  if(worker)workParams.set('profissional',worker);
+  const workSearch=workParams.toString();
   const periods=Array.from(new Set([
     dayKey().slice(0,7),period,...data.rent.map((item:RecordData)=>item.month.slice(0,7)),
     ...data.work.map((item:RecordData)=>item.work_date.slice(0,7))
@@ -68,12 +73,15 @@ export function Dashboard({go,demo=false}:{go?:(path:string)=>void;demo?:boolean
     </Metric>)}</div>
     <section className="card panel dashboard-hours">
       <div className="panel-header">
-        <div><h2>Horas trabalhadas</h2><p>{periodLabel(period)}{totals.active>0?' · '+totals.active+' em andamento':''}</p></div>
+        <div><h2>Horas trabalhadas</h2><p>{!demo&&hoursPeriod==='all'?'Todos os meses':periodLabel(period)}{totals.active>0?' · '+totals.active+' em andamento':''}</p></div>
         <div className="dashboard-hours-actions">
+          {!demo&&<Select label="Período das horas" value={hoursPeriod} onChange={setHoursPeriod} options={[
+            {value:'all',label:'Todos os meses'},{value:'month',label:'Mês da competência'}
+          ]}/>}
           {work.data&&<Select label="Profissional" value={worker} onChange={setWorker} options={[
             {value:'',label:'Toda a equipe'},...work.data.workers.map((person:RecordData)=>({value:person.id,label:person.name}))
           ]}/>}
-          {go&&<button className="text-button" onClick={()=>go('/horas?mes='+period+(worker?'&profissional='+worker:''))}>Ver horas <ArrowRight size={15}/></button>}
+          {go&&<button className="text-button" onClick={()=>go('/horas'+(workSearch?'?'+workSearch:''))}>Ver horas <ArrowRight size={15}/></button>}
         </div>
       </div>
       {work.error?<ErrorNotice message={work.error}/>:!demo&&!work.data?<Loading/>:<dl className="dashboard-hours-grid">
@@ -81,6 +89,8 @@ export function Dashboard({go,demo=false}:{go?:(path:string)=>void;demo?:boolean
         <div><dt>Cronômetro</dt><dd>{duration(totals.clockSeconds)}</dd></div>
         <div><dt>Atendimentos</dt><dd>{duration(totals.maintenanceSeconds)}</dd></div>
         <div><dt>Valor bruto</dt><dd>{brl(totals.gross)}</dd></div>
+        <div><dt>Descontos</dt><dd>{brl(totals.deductions)}</dd></div>
+        <div><dt>Valor líquido</dt><dd>{brl(totals.net)}</dd></div>
       </dl>}
     </section>
     <div className="overview-grid">

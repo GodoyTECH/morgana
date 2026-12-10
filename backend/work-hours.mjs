@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { rows } from './db.mjs';
-import { HttpError, canTrackWork } from './security.mjs';
+import { HttpError, canTrackWork, canWrite } from './security.mjs';
 import { audit, localDate, money, serviceHoursAvailable } from './models.mjs';
 
 const localTimestamp = z.iso.datetime({local:true}).refine(
@@ -69,7 +69,14 @@ export async function recordServiceHours(db,ticket,actor,interval) {
   return session;
 }
 
-export async function correctWorkSession(db,user,id,input) {
+export async function correctWorkSession(db,actor,id,input) {
+  const canManage=canWrite(actor,'manage_settings');
+  if(!canManage&&actor.role!=='caretaker')throw new HttpError(403,'Sua conta não pode editar sessões.');
+  const [target]=await rows('SELECT user_id FROM work_sessions WHERE id=$1 AND ($2::uuid IS NULL OR user_id=$2)',[
+    id,canManage?null:actor.id
+  ],db);
+  if(!target)throw new HttpError(404,'Sessão não encontrada.');
+  const user=target.user_id;
   await lockWorkerSchedule(db,user);
   const [previous]=await rows('SELECT * FROM work_sessions WHERE id=$1 AND user_id=$2 FOR UPDATE',[id,user],db);
   if(!previous)throw new HttpError(404,'Sessão não encontrada.');
@@ -93,6 +100,6 @@ export async function correctWorkSession(db,user,id,input) {
     ON CONFLICT DO NOTHING`,[user,previous.work_date,date],db);
   const [next]=await rows(`UPDATE work_sessions SET work_date=$2,started_at=$3,ended_at=$4,hourly_rate=$5
     WHERE id=$1 RETURNING *`,[id,date,start,end,input.hourly_rate],db);
-  await audit(db,user,'correct-work-session','work_sessions',id,{previous,next});
+  await audit(db,actor.id,'correct-work-session','work_sessions',id,{previous,next});
   return next;
 }

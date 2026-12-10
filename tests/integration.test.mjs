@@ -562,11 +562,14 @@ test('zelador corrige as próprias horas, lança adiantamento e a gestão consul
     VALUES($1,$2,$3,$4,25) RETURNING id`,[workerId,base,base+'T09:00-03:00',base+'T11:00-03:00']);
   const path='/api/work/sessions/'+session.id;
   const correction={start:editedDate+'T09:00',end:editedDate+'T12:00',hourly_rate:30};
-  await admin.patch(path).send(correction).expect(404);
+  await owner.patch(path).send(correction).expect(403);
   await resident.patch(path).send(correction).expect(403);
   await worker.patch(path).send({...correction,end:editedDate+'T08:00'}).expect(400);
   await worker.patch(path).send(correction).expect(200);
   await worker.patch(path).send(correction).expect(200);
+  await admin.patch(path).send({...correction,hourly_rate:32}).expect(200);
+  const [managementSession]=await rows('SELECT id FROM work_sessions WHERE user_id=$1 LIMIT 1',[adminId]);
+  await worker.patch('/api/work/sessions/'+managementSession.id).send(correction).expect(404);
 
   const [other]=await rows(`INSERT INTO work_sessions(user_id,work_date,started_at,ended_at,hourly_rate)
     VALUES($1,$2,$3,$4,30) RETURNING id`,[workerId,editedDate,editedDate+'T13:00-03:00',editedDate+'T14:00-03:00']);
@@ -579,16 +582,16 @@ test('zelador corrige as próprias horas, lança adiantamento e a gestão consul
   await worker.get('/api/work/history').expect(403);
   const history=(await admin.get('/api/work/history').expect(200)).body;
   const corrections=history.filter(row=>row.action==='correct-work-session'&&row.work_date===editedDate);
-  assert.equal(corrections.length,1);
-  assert.equal(corrections[0].detail.previous.hourly_rate,'25.00');
-  assert.equal(corrections[0].detail.next.hourly_rate,'30.00');
+  assert.equal(corrections.length,2);
+  assert.ok(corrections.some(row=>row.detail.previous.hourly_rate==='25.00'&&row.detail.next.hourly_rate==='30.00'));
+  assert.ok(corrections.some(row=>row.autor!==row.zelador&&row.detail.previous.hourly_rate==='30.00'&&row.detail.next.hourly_rate==='32.00'));
   assert.equal(history.filter(row=>row.reason==='Adiantamento'&&row.work_date===editedDate).length,1);
 
   const all=(await admin.get('/api/work?period=all&user_id='+workerId).expect(200)).body;
   const day=all.days.find(item=>item.work_date===editedDate);
   assert.equal(day.seconds,14400);
-  assert.equal(day.gross,120);
-  assert.equal(day.net,80);
+  assert.equal(day.gross,126);
+  assert.equal(day.net,86);
   assert.equal(day.discounts[0].user_id,workerId);
   const own=(await worker.get('/api/work?period=all&user_id='+adminId).expect(200)).body;
   assert.deepEqual(own.days,all.days);
@@ -601,4 +604,26 @@ test('zelador corrige as próprias horas, lança adiantamento e a gestão consul
   assert.ok(finance.due.some(item=>item.id===oldCharge.id));
   assert.ok(finance.payments.some(item=>item.paid_on===base&&Number(item.amount)===200));
   await resident.get('/api/reports/finance?period=all').expect(403);
+});
+
+test('importa os adiantamentos do fechamento como descontos sem repetir lançamentos',async()=>{
+  const worker=await login('zelador');
+  const workerId=(await worker.get('/api/session')).body.user.id;
+  const managerId=(await admin.get('/api/session')).body.user.id;
+  const dates={inicio:'2026-08-17',fim:'2026-08-23'};
+  const [closing]=await rows(`INSERT INTO activity_logs(actor_id,action,entity,entity_id,detail)
+    VALUES($1,'work-period-close','work_days',$2,$3) RETURNING id`,[managerId,workerId,
+    {...dates,adiantamentos:[{valor:125,descricao:'Material'},{valor:15}]}]);
+  const base='/api/discounts/closings';
+  await worker.get(base).expect(403);
+  await owner.post(base+'/'+closing.id).send({}).expect(403);
+  assert.ok((await admin.get(base).expect(200)).body.some(row=>row.id===closing.id&&row.total===140));
+  const conflict=(await admin.post('/api/discounts').send({user_id:workerId,work_date:dates.inicio,amount:125,reason:'Adiantamento'}).expect(201)).body;
+  await admin.post(base+'/'+closing.id).send({}).expect(409);
+  await admin.delete('/api/discounts/'+conflict.id).send({}).expect(200);
+  assert.equal((await admin.post(base+'/'+closing.id).send({}).expect(200)).body.imported,2);
+  assert.equal((await admin.post(base+'/'+closing.id).send({}).expect(200)).body.imported,0);
+  const {days}=(await worker.get('/api/work?from='+dates.fim+'&to='+dates.fim).expect(200)).body;
+  assert.equal(days[0].deductions,140);
+  assert.deepEqual(days[0].discounts.map(item=>item.reason),['Adiantamento','Adiantamento']);
 });

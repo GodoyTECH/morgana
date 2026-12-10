@@ -1,4 +1,5 @@
 import { correctWorkSession, ensureWorkDay, recordServiceHours, sessionCorrection, startWorkSession, workInterval } from './work-hours.mjs';
+import { discountClosings, importClosingDiscounts } from './closing-discounts.mjs';
 import express from 'express';
 import helmet from 'helmet';
 import bcrypt from 'bcryptjs';
@@ -357,10 +358,10 @@ api.post('/work/stop',workCheckpoint,async (req,res)=>{
     return entry;
   }));
 });
-api.patch('/work/sessions/:id',workCheckpoint,async(req,res)=>{
+api.patch('/work/sessions/:id',async(req,res)=>{
   const id=identifier.parse(req.params.id);
   const input=sessionCorrection.parse(req.body);
-  res.json(await transaction(db=>correctWorkSession(db,req.user.id,id,input)));
+  res.json(await transaction(db=>correctWorkSession(db,req.user,id,input)));
 });
 const discountDetails=z.object({work_date:day,amount:money.refine(value=>value>0,'Informe um valor positivo.'),notes:optional()});
 const discount=discountDetails.extend({user_id:identifier,reason:short()});
@@ -369,6 +370,7 @@ api.post('/work/advances',workCheckpoint,async(req,res)=>{
   const userId=req.user.id;
   if(input.work_date>localDate())throw new HttpError(400,'Informe a data em que o adiantamento foi recebido.');
   const entry=await transaction(async db=>{
+    await rows('SELECT id FROM users WHERE id=$1 FOR NO KEY UPDATE',[userId],db);
     await ensureWorkDay(db,userId,input.work_date);
     const [advance]=await rows(`INSERT INTO work_discounts(id,user_id,work_date,amount,reason,notes,created_by)
       VALUES($1,$2,$3,$4,'Adiantamento',$5,$2) ON CONFLICT(id) DO NOTHING RETURNING *`,
@@ -398,14 +400,19 @@ const persistDiscount=async(req,res)=>{
   const id=req.params.id?identifier.parse(req.params.id):null;
   const input=discount.parse(req.body);
   res.status(id?200:201).json(await transaction(async db=>{
+    first(await rows("SELECT id FROM users WHERE role IN ('admin','caretaker') AND id=$1 FOR NO KEY UPDATE",[input.user_id],db),'Zelador não encontrado.');
     const previous=id?first(await rows('SELECT amount,reason,notes,work_date,user_id FROM work_discounts WHERE id=$1 AND deleted_at IS NULL FOR UPDATE',[id],db)):null;
-    first(await rows("SELECT id FROM users WHERE role IN ('admin','caretaker') AND id=$1",[input.user_id],db),'Zelador não encontrado.');
     await ensureWorkDay(db,input.user_id,input.work_date);
     const entry=await saveRecord(db,'work_discounts',{...input,...(id?{}:{created_by:req.user.id})},id);
     await audit(db,req.user.id,id?'update':'create','work_discounts',entry.id,{previous,next:input});
     return entry;
   }));
 };
+api.get('/discounts/closings',write('manage_settings'),async(_req,res)=>res.json(await discountClosings()));
+api.post('/discounts/closings/:id',write('manage_settings'),async(req,res)=>{
+  const id=identifier.parse(req.params.id);
+  res.json(await transaction(db=>importClosingDiscounts(db,id,req.user.id)));
+});
 api.post('/discounts',persistDiscount);
 api.patch('/discounts/:id',persistDiscount);
 api.delete('/discounts/:id',async (req,res)=>{

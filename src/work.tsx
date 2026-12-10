@@ -1,9 +1,10 @@
 import { appUrl } from './app-profile';
+import { ClosingDiscounts } from './closing-discounts';
 import { total, workTotals } from './work-summary';
 import { useEffect, useState } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight, Clock3, Copy, Download, Play, Plus, Square, Trash2 } from 'lucide-react';
 import { api, addDays, brl, copy, csv, dateLabel, dayKey, duration, hour, localClock, periodLabel } from './services';
-import { Badge, DataTable, Empty, ErrorNotice, Form, Info, Loading, Modal, options, PageTitle, Select, Success, type Field, type RecordData, type User, useData } from './ui';
+import { Badge, can, DataTable, Empty, ErrorNotice, Form, Info, Loading, Modal, options, PageTitle, Select, Success, type Field, type RecordData, type User, useData } from './ui';
 
 const toIso=(month:string,number:number)=>month+'-'+String(number).padStart(2,'0');
 const endMonth=(month:string)=>toIso(month,new Date(Number(month.slice(0,4)),Number(month.slice(5,7)),0).getDate());
@@ -47,13 +48,17 @@ function Financial({days,showSources=false}:{days:RecordData[];showSources?:bool
 }
 export function Work({user,view,initialMonth,initialWorker}:{user:User;view:'clock'|'calendar'|'discounts';initialMonth?:string|null;initialWorker?:string|null}) {
   const today=dayKey();
-  const [month,setMonth]=useState(initialMonth&&/^\d{4}-(0[1-9]|1[0-2])$/.test(initialMonth)?initialMonth:today.slice(0,7)),[selected,setSelected]=useState(today),[edit,setEdit]=useState<RecordData|null>(null),[message,setMessage]=useState(''),[failure,setFailure]=useState(''),[busy,setBusy]=useState(false);
+  const calendar=view==='calendar';
+  const [month,setMonth]=useState(initialMonth&&/^\d{4}-(0[1-9]|1[0-2])$/.test(initialMonth)?initialMonth:calendar?today.slice(0,7):'');
+  const [dayFilter,setDayFilter]=useState('');
+  const [selected,setSelected]=useState(today),[edit,setEdit]=useState<RecordData|null>(null),[message,setMessage]=useState(''),[failure,setFailure]=useState(''),[busy,setBusy]=useState(false);
   const [worker,setWorker]=useState(user.role==='caretaker'?'':initialWorker||'');
   const [editingSession,setEditingSession]=useState<RecordData|null>(null);
   const [advanceId,setAdvanceId]=useState('');
   const canTrack=user.role==='admin'||user.role==='caretaker';
-  const source=useData<RecordData>(workPath(month+'-01',endMonth(month)),view==='discounts'?30000:undefined);
-  const requests=useData<RecordData[]>('/tickets');
+  const canManage=can(user,'manage_settings');
+  const source=useData<RecordData>(calendar?workPath(month+'-01',endMonth(month)):'/work?period=all',!calendar&&user.role!=='caretaker'?30000:undefined);
+  const requests=useData<RecordData[]>(calendar?'/tickets':null);
   const [now,setNow]=useState(Date.now());
   const active=source.data?.active;
   const clientClock=Number(source.data?.serverTime?Date.parse(source.data.serverTime):0);
@@ -66,13 +71,33 @@ export function Work({user,view,initialMonth,initialWorker}:{user:User;view:'clo
   },[active]);
   const workers:RecordData[]=source.data?.workers||[];
   const selectedWorker=workers.some(person=>person.id===worker)?worker:'';
-  const days:RecordData[]=(source.data?.days||[]).filter((day:RecordData)=>!selectedWorker||day.user_id===selectedWorker);
+  const workerDays:RecordData[]=(source.data?.days||[]).filter((day:RecordData)=>!selectedWorker||day.user_id===selectedWorker);
+  const months=Array.from(new Set([today.slice(0,7),...workerDays.filter(row=>row.sessions.length||row.discounts.length).map(row=>row.work_date.slice(0,7)),...(month?[month]:[])])).sort().reverse();
+  const monthDays=workerDays.filter(row=>!month||row.work_date.startsWith(month));
+  const days=dayFilter?monthDays.filter(row=>row.work_date===dayFilter):monthDays;
+  const daysByDate=new Map<string,RecordData[]>();
+  for(const row of monthDays){
+    if(!row.sessions.length&&!row.discounts.length)continue;
+    const group=daysByDate.get(row.work_date)||[];
+    group.push(row);
+    daysByDate.set(row.work_date,group);
+  }
+  const index=Array.from(daysByDate,([date,entries])=>({id:date,date,...workTotals(entries)}));
+  const period=dayFilter?dateLabel(dayFilter):month?periodLabel(month):'Todos os meses · Todos os dias';
   const selectedDays=days.filter((row:RecordData)=>row.work_date===selected);
   const selectedTickets=(requests.data||[]).filter(row=>row.closed_at&&dayKey(new Date(row.closed_at))===selected&&row.status==='Concluído');
   const sessions=days.flatMap((row:RecordData)=>row.sessions.map((item:RecordData)=>({...item,name:row.name})));
   const discounts=days.flatMap((row:RecordData)=>row.discounts.map((item:RecordData)=>({...item,name:row.name})));
   const monthOffset=new Date(month+'-01T12:00:00Z').getUTCDay();
   function move(delta:number){const changed=changeMonth(month,delta);setMonth(changed);setSelected(changed+'-01');}
+  function keepDateVisible(date:string){
+    if(month)setMonth(date.slice(0,7));
+    if(dayFilter)setDayFilter(date);
+  }
+  function newDiscount(){
+    if(user.role==='caretaker')setAdvanceId(crypto.randomUUID());
+    else setEdit({user_id:selectedWorker,work_date:dayFilter||today});
+  }
   async function action(task:()=>Promise<unknown>,notice:string) {
     setBusy(true);setFailure('');setMessage('');
     try{await task();setMessage(notice);source.reload();}catch(error){setFailure((error as Error).message);}finally{setBusy(false);}
@@ -85,20 +110,28 @@ export function Work({user,view,initialMonth,initialWorker}:{user:User;view:'clo
   ];
   return <>
     <PageTitle title={view==='clock'?'Controle de horas':view==='calendar'?'Calendário':'Descontos'} description={view==='clock'?'Registre sessões de trabalho e acompanhe a remuneração.':view==='calendar'?'Consulte sessões, descontos e serviços por dia.':'Gerencie os lançamentos vinculados às horas do zelador.'} actions={
-      view==='discounts'?<button className="btn primary" onClick={()=>setEdit({user_id:user.role==='admin'?user.id:source.data?.workers?.[0]?.id,work_date:today})}><Plus size={18}/> Novo desconto</button>:
-      view==='clock'&&canTrack&&<button className="btn secondary" onClick={()=>setAdvanceId(crypto.randomUUID())}><Plus size={18}/> Novo desconto</button>
+      !calendar&&<>
+        <button className="btn secondary" onClick={newDiscount}><Plus size={18}/> Novo desconto</button>
+        {view==='discounts'&&canManage&&<ClosingDiscounts saved={notice=>{source.reload();setMessage(notice);}}/>}
+      </>
     }/>
     <Success message={message}/><ErrorNotice message={failure||source.error}/>
     {!source.data&&!source.error&&<Loading/>}
     {source.data&&<>
       {view==='clock'&&<section className="card checkpoint"><div><span className="metric-icon gold"><Clock3 size={23}/></span><div><h2>{active?(active.maintenance_ticket_id?'Atendimento em andamento':'Trabalho em andamento'):'Sessão de trabalho'}</h2><p>{active?'Iniciada em '+dateLabel(active.started_at)+' às '+hour(active.started_at):'Valor configurado: '+brl(source.data.settings.hourly_rate)+' por hora'}</p></div></div><strong>{duration(active?(now+offset-Date.parse(active.started_at))/1000:0)}</strong>
         {(user.role==='admin'||user.role==='caretaker')&&<button className="btn primary" disabled={busy} onClick={()=>action(()=>api('/work/'+(active?'stop':'start'),'POST'),active?'Sessão finalizada.':'Sessão iniciada.')}>{active?<Square size={17}/>:<Play size={17}/>} {active?'Finalizar trabalho':'Iniciar trabalho'}</button>}</section>}
-      <div className="toolbar split"><div className="month-nav"><button className="icon-btn" aria-label="Mês anterior" onClick={()=>move(-1)}><ChevronLeft size={19}/></button><strong>{periodLabel(month)}</strong><button className="icon-btn" aria-label="Próximo mês" onClick={()=>move(1)}><ChevronRight size={19}/></button></div><label className="month-input"><CalendarDays size={18}/><input type="month" aria-label="Selecionar mês e ano" value={month} onChange={event=>{if(event.target.value){setMonth(event.target.value);setSelected(event.target.value+'-01');}}}/></label>
-        {view==='clock'&&user.role!=='caretaker'&&<Select label="Profissional" value={selectedWorker} onChange={setWorker} options={[
+      <div className="toolbar split">{calendar?<><div className="month-nav"><button className="icon-btn" aria-label="Mês anterior" onClick={()=>move(-1)}><ChevronLeft size={19}/></button><strong>{periodLabel(month)}</strong><button className="icon-btn" aria-label="Próximo mês" onClick={()=>move(1)}><ChevronRight size={19}/></button></div><label className="month-input"><CalendarDays size={18}/><input type="month" aria-label="Selecionar mês e ano" value={month} onChange={event=>{if(event.target.value){setMonth(event.target.value);setSelected(event.target.value+'-01');}}}/></label></>:<>
+        <Select label="Mês das horas" value={month} onChange={value=>{setMonth(value);setDayFilter('');}} options={[
+          {value:'',label:'Todos os meses'},...months.map(value=>({value,label:periodLabel(value)}))
+        ]}/>
+        <Select label="Dia das horas" value={dayFilter} onChange={setDayFilter} options={[
+          {value:'',label:'Todos os dias'},...index.map(row=>({value:row.date,label:dateLabel(row.date)}))
+        ]}/>
+        {user.role!=='caretaker'&&<Select label="Profissional" value={selectedWorker} onChange={value=>{setWorker(value);setDayFilter('');}} options={[
           {value:'',label:'Toda a equipe'},...workers.map(person=>({value:person.id,label:person.name}))
         ]}/>}
-      </div>
-      {view==='calendar'?<div className="calendar-layout"><section className="card panel calendar">
+      </>}</div>
+      {calendar?<div className="calendar-layout"><section className="card panel calendar">
         <div className="calendar-grid">{['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'].map(name=><b key={name}>{name}</b>)}
         {Array.from({length:monthOffset},(_,i)=><span key={'offset'+i}/>)}
         {Array.from({length:Number(endMonth(month).slice(-2))},(_,i)=>{
@@ -112,33 +145,40 @@ export function Work({user,view,initialMonth,initialWorker}:{user:User;view:'clo
           ...row.discounts.map((item:RecordData)=><li key={item.id}>{item.reason} · {brl(item.amount)} {item.notes&&'· '+item.notes}</li>)
         ])}</ul>{selectedTickets.length>0&&<><h3>Serviços concluídos</h3><ul className="plain-list">{selectedTickets.map(item=><li key={item.id}>{item.protocol} · {item.resolution}</li>)}</ul></>}</>:<Empty title="Dia sem atividades" description="Selecione outro dia para consultar os registros."/>}
       </section></div>:<>
-      <Financial days={days} showSources={view==='clock'}/>
-      <section className="card panel"><div className="panel-header"><div><h2>{view==='discounts'?'Lançamentos do período':'Sessões do período'}</h2><p>{periodLabel(month)}</p></div></div>
+      <section className="card panel work-period-summary"><div className="panel-header"><div><h2>{dayFilter?'Total do dia':month?'Total do mês':'Total acumulado'}</h2><p>{period}</p></div></div>
+        <Financial days={days} showSources={view==='clock'}/>
+      </section>
+      <section className="card panel"><div className="panel-header"><h2>{view==='discounts'?'Lançamentos do período':'Sessões do período'}</h2></div>
         {view==='discounts'?<DataTable items={discounts} columns={discountColumns}
           actions={row=><div className="row-actions"><button className="btn small secondary" onClick={()=>setEdit(row)}>Editar</button><button className="icon-btn" aria-label="Excluir desconto" disabled={busy} onClick={()=>{if(confirm('Excluir este desconto do cálculo?'))void action(()=>api('/discounts/'+row.id,'DELETE'),'Desconto excluído.');}}><Trash2 size={16}/></button></div>}/>:
         <DataTable items={sessions} columns={[{label:'Data',render:x=>dateLabel(x.work_date)},{label:'Zelador',key:'name'},{label:'Origem',render:workSource},{label:'Início',render:x=>hour(x.started_at)},{label:'Fim',render:x=>hour(x.ended_at)},{label:'Horas contabilizadas',render:countedTime},{label:'Valor/hora',render:x=>brl(x.hourly_rate)},{label:'Bruto',render:x=>brl(x.gross)}]}
-          actions={canTrack?row=>row.user_id===user.id&&row.ended_at&&<button className="btn small secondary" onClick={()=>setEditingSession(row)}>Editar sessão</button>:undefined}/>}
+          actions={canTrack||canManage?row=>(canManage||row.user_id===user.id)&&row.ended_at&&<button className="btn small secondary" onClick={()=>setEditingSession(row)}>Editar sessão</button>:undefined}/>}
       </section></>}
       {view==='clock'&&discounts.length>0&&<section className="card panel"><div className="panel-header"><h2>Descontos do período</h2></div><DataTable items={discounts} columns={discountColumns}/></section>}
+      {!calendar&&index.length>0&&<details className="card panel work-day-index"><summary>Índice por dia <span>{index.length} {index.length===1?'dia registrado':'dias registrados'}</span></summary>
+        <DataTable items={index} columns={[{label:'Dia',render:row=>dateLabel(row.date)},{label:'Horas',render:row=>duration(row.seconds)},
+          {label:'Bruto',render:row=>brl(row.gross)},{label:'Descontos',render:row=>brl(row.deductions)},{label:'Líquido',render:row=>brl(row.net)}]}
+          actions={row=><button className="btn small secondary" onClick={()=>{setDayFilter(row.date);window.scrollTo(0,0);}}>Ver dia</button>}/>
+      </details>}
     </>}
-    {edit&&<Modal title={edit.id?'Editar desconto':'Novo desconto'} onClose={()=>setEdit(null)}><Form fields={discountFields} initial={edit} onSave={async value=>{await api('/discounts'+(edit.id?'/'+edit.id:''),edit.id?'PATCH':'POST',value);setEdit(null);source.reload();setMessage('Desconto salvo.');}}/></Modal>}
+    {edit&&<Modal title={edit.id?'Editar desconto':'Novo desconto'} onClose={()=>setEdit(null)}><Form fields={discountFields} initial={edit} onSave={async value=>{await api('/discounts'+(edit.id?'/'+edit.id:''),edit.id?'PATCH':'POST',value);keepDateVisible(value.work_date);setEdit(null);source.reload();setMessage('Desconto salvo.');}}/></Modal>}
     {editingSession&&<Modal title="Editar sessão" onClose={()=>setEditingSession(null)}><Form fields={sessionFields}
       initial={{start:localClock(editingSession.started_at),end:localClock(editingSession.ended_at),hourly_rate:editingSession.hourly_rate}}
       button="Salvar sessão" onSave={async value=>{
         await api('/work/sessions/'+editingSession.id,'PATCH',value);
-        setMonth(value.start.slice(0,7));setEditingSession(null);source.reload();setMessage('Sessão atualizada.');
+        keepDateVisible(value.start.slice(0,10));setEditingSession(null);source.reload();setMessage('Sessão atualizada.');
       }}/></Modal>}
     {advanceId&&<Modal title="Novo desconto" onClose={()=>setAdvanceId('')}><Info>O desconto será registrado com o motivo Adiantamento.</Info><Form fields={advanceFields}
-      initial={{work_date:today}} button="Salvar desconto"
+      initial={{work_date:dayFilter||today}} button="Salvar desconto"
       onSave={async value=>{
         await api('/work/advances','POST',{...value,id:advanceId});
-        setMonth(value.work_date.slice(0,7));setAdvanceId('');source.reload();setMessage('Desconto registrado.');
+        keepDateVisible(value.work_date);setAdvanceId('');source.reload();setMessage('Desconto registrado.');
       }}/></Modal>}
   </>;
 }
 export function Reports() {
   const today=dayKey();
-  const [type,setType]=useState('Horas trabalhadas'),[range,setRange]=useState('Mensal'),[from,setFrom]=useState(today.slice(0,8)+'01'),[to,setTo]=useState(today),[message,setMessage]=useState(''),[failure,setFailure]=useState('');
+  const [type,setType]=useState('Horas trabalhadas'),[range,setRange]=useState('Todos os meses'),[from,setFrom]=useState(today.slice(0,8)+'01'),[to,setTo]=useState(today),[message,setMessage]=useState(''),[failure,setFailure]=useState('');
   const all=range==='Todos os meses';
   const work=useData<RecordData>(type==='Horas trabalhadas'?(all?'/work?period=all':workPath(from,to)):null, 30000);
   const rent=useData<{due:RecordData[];payments:RecordData[]}>(type==='Financeiro'?'/reports/finance?'+(all?'period=all':'from='+from+'&to='+to):null);
