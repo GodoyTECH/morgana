@@ -21,3 +21,7 @@ Cada sessão registra o valor por hora vigente no início. O percentual fica reg
 A trilha de auditoria registra as principais mutações e preserva identificadores, horário e autor. Backups dos objetos devem acompanhar backups do banco, pois o banco guarda somente metadados de fotos.
 
 As migrações seguintes registram o contexto dos chamados e indexam os recebimentos por data. Para chamados antigos, o primeiro preenchimento usa o cadastro conhecido no momento da migração. Novos chamados guardam morador, telefone e endereço da abertura. As cobranças vencidas no período e os pagamentos recebidos no período são consultados separadamente.
+
+A migração `005_maintenance_work_hours.sql` associa os atendimentos ao cronômetro existente. O próprio **Iniciar atendimento** abre a sessão quando o profissional está sem outra sessão. Se já houver uma sessão comum, ela continua contando. Pausar, cancelar ou concluir o chamado fecha a sessão que aquele atendimento abriu. Cada retomada abre uma nova sessão. Os lançamentos detalham a origem e o protocolo.
+
+Um chamado antigo concluído pode receber horas pelo botão **Lançar horas do serviço**. O relatório soma somente trechos ainda não cobertos por sessões do mesmo profissional. Para ativar no Neon, execute o arquivo [NEON_SQL_EDITOR.sql](NEON_SQL_EDITOR.sql), que aplica as migrações pendentes.

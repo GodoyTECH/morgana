@@ -83,13 +83,15 @@ const operations = new Set(['/tickets','/work','/work/start','/work/stop']);
 export function staff(req, _res, next) {
   const path = req.path.replace(/\/$/,'');
   const ticketUpdate = req.method==='PATCH' && /^\/tickets\/[^/]+$/.test(path);
-  if (req.user.role === 'resident' || (req.user.role==='caretaker' && !operations.has(path) && !ticketUpdate)) {
+  const ticketWork = req.method==='POST' && /^\/tickets\/[^/]+\/work$/.test(path);
+  if (req.user.role === 'resident' || (req.user.role==='caretaker' && !operations.has(path) && !ticketUpdate && !ticketWork)) {
     throw new HttpError(403, 'Acesso restrito à administração.');
   }
   next();
 }
+export const canTrackWork = user => user.role==='admin'||user.role==='caretaker';
 export function workCheckpoint(req, _res, next) {
-  if (!['admin','caretaker'].includes(req.user.role)) throw new HttpError(403,'Sua conta não pode registrar horas.');
+  if (!canTrackWork(req.user)) throw new HttpError(403,'Sua conta não pode registrar horas.');
   next();
 }
 export const write = permission => (req, _res, next) => {

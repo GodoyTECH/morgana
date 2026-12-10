@@ -45,7 +45,7 @@ export function Modal({title,children,onClose}:{title:string;children:ReactNode;
   useEffect(()=>{dialog.current?.showModal();},[]);
   return <dialog ref={dialog} onCancel={event=>{event.preventDefault();onClose();}} onClick={event=>{if(event.target===event.currentTarget)onClose();}}><div className="modal-body"><header><h2>{title}</h2><button className="icon-btn" aria-label="Fechar" onClick={onClose}><X size={20}/></button></header>{children}</div></dialog>;
 }
-export type Field = {key:string;label:string;type?:'text'|'email'|'tel'|'date'|'month'|'number'|'textarea'|'checkbox'|'password'|'select';options?:{label:string;value:string}[];required?:boolean;placeholder?:string;min?:number;max?:number;step?:number;wide?:boolean;autoComplete?:string;reveal?:boolean};
+export type Field = {key:string;label:string;type?:'text'|'email'|'tel'|'date'|'datetime-local'|'month'|'number'|'textarea'|'checkbox'|'password'|'select';options?:{label:string;value:string}[];required?:boolean;placeholder?:string;min?:number;max?:number;step?:number;wide?:boolean;autoComplete?:string;reveal?:boolean};
 export const options=(list:string[])=>list.map(value=>({value,label:value}));
 export function readForm(form: HTMLFormElement, fields: Field[]) {
   const data=new FormData(form);

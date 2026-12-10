@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Camera, ClipboardList, Copy, ExternalLink, LayoutGrid, List, Plus, Wrench } from 'lucide-react';
-import { api, brl, copy, dateLabel, hour } from './services';
+import { api, brl, copy, dateLabel, duration, hour } from './services';
 import { Badge, can, DataTable, Empty, ErrorNotice, Form, Info, Loading, Modal, options, PageTitle, Select, Success, type Field, type RecordData, type User, useData } from './ui';
 import { MediaGallery } from './records';
 
@@ -40,14 +40,30 @@ export function NewTicket({resident,profile,onClose,saved}:{resident:boolean;pro
       }}/></>}
   </Modal>;
 }
+const serviceFields:Field[]=[
+  {key:'work_start',label:'Início do serviço',type:'datetime-local',step:1,required:true},
+  {key:'work_end',label:'Fim do serviço',type:'datetime-local',step:1,required:true}
+];
+const localClock = (value: string | Date) => new Intl.DateTimeFormat('sv-SE',{
+  timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'
+}).format(new Date(value)).replace(' ','T');
+
 export function TicketDetail({id,user,onClose,saved}:{id:string;user:User;onClose:()=>void;saved:()=>void}) {
   const source=useData<RecordData>('/tickets/'+id);
-  const [failure,setFailure]=useState(''),[mode,setMode]=useState(''),[busy,setBusy]=useState(false);
+  const [failure,setFailure]=useState(''),[mode,setMode]=useState(''),[busy,setBusy]=useState(false),[timerNotice,setTimerNotice]=useState('');
   const ticket=source.data?.ticket;
   const editable=can(user,'manage_maintenance')&&ticket&&!['Cancelado','Concluído'].includes(ticket.status);
   const resident=user.role==='resident';
+  const work=source.data?.work;
+  const canRecordHours=source.data?.workHoursAvailable && (user.role!=='caretaker'||!ticket?.assigned_to||ticket.assigned_to===user.id);
+  const serviceDefaults={
+    work_start:ticket?.started_at?localClock(ticket.started_at):'',
+    work_end:localClock(ticket?.closed_at||new Date())
+  };
   async function change(value:RecordData) {
-    await api('/tickets/'+id,'PATCH',value);
+    const updated=await api<RecordData>('/tickets/'+id,'PATCH',value);
+    setTimerNotice(updated.work_timer==='started'?'Cronômetro iniciado no Controle de horas.':
+      updated.work_timer==='already_running'?'A sessão já em andamento continua contabilizando o tempo.':'');
     source.reload();saved();setMode('');
   }
   async function start() {
@@ -55,7 +71,7 @@ export function TicketDetail({id,user,onClose,saved}:{id:string;user:User;onClos
     try{await change({status:'Em andamento'});}catch(error){setFailure((error as Error).message);}finally{setBusy(false);}
   }
   return <Modal title={ticket?ticket.protocol+' · '+ticket.category:'Detalhes do chamado'} onClose={onClose}>
-    <ErrorNotice message={source.error||failure}/>{!ticket&&!source.error&&<Loading/>}
+    <ErrorNotice message={source.error||failure}/><Success message={timerNotice}/>{!ticket&&!source.error&&<Loading/>}
     {ticket&&<><div className="ticket-badges"><Badge value={ticket.status}/><Badge value={ticket.priority}/></div>
       <h3>{ticket.description}</h3><dl className="detail-list">
         <div><dt>Unidade</dt><dd>{ticket.property_name} · {ticket.unit_name}</dd></div><div><dt>Local</dt><dd>{ticket.location}</dd></div>
@@ -69,13 +85,19 @@ export function TicketDetail({id,user,onClose,saved}:{id:string;user:User;onClos
         {ticket.final_notes&&<div><dt>Observações finais</dt><dd>{ticket.final_notes}</dd></div>}
         {ticket.extra_problem&&<div><dt>Problema adicional</dt><dd>Sim</dd></div>}
       </dl>
+      {work&&<Info>{work.active?'Sessão deste atendimento em andamento.':''} Tempo contabilizado no Controle de horas: {duration(Number(work.seconds))}.</Info>}
+      {ticket.status==='Concluído'&&canRecordHours&&!work&&mode!=='work'&&<button className="btn secondary" onClick={()=>setMode('work')}>Lançar horas do serviço</button>}
+      {mode==='work'&&<Form key="hours" fields={serviceFields} initial={serviceDefaults} button="Lançar horas" after={<Info>Informe o período efetivamente trabalhado, no horário de Brasília.</Info>} onSave={async value=>{
+        await api('/tickets/'+id+'/work','POST',{start:value.work_start,end:value.work_end});
+        source.reload();saved();setMode('');
+      }}/>}
       <MediaGallery kind="ticket" id={id} editable={Boolean(editable)||(resident&&!ticket.closed_at)} resident={resident} phase={mode==='finish'?'Depois':'Antes'}/>
       {editable&&<div className="toolbar">
         {ticket.status!=='Em andamento'&&<button className="btn primary" disabled={busy} onClick={start}><Wrench size={17}/> Iniciar atendimento</button>}
         <button className="btn secondary" onClick={()=>setMode('status')}>Alterar situação</button><button className="btn secondary" onClick={()=>setMode('finish')}>Finalizar serviço</button>
       </div>}
       {mode==='status'&&<Form fields={[{key:'status',label:'Nova situação',type:'select',options:options(ticketStates.filter(state=>state!=='Concluído')),required:true}]} initial={ticket} onSave={change}/>}
-      {mode==='finish'&&<Form button="Confirmar conclusão" fields={[
+      {mode==='finish'&&<Form key="finish" button="Confirmar conclusão" fields={[
         {key:'resolution',label:'Serviço executado',type:'textarea',required:true,wide:true},{key:'outcome',label:'Resultado',required:true},
         {key:'extra_problem',label:'Houve problema adicional',type:'checkbox'},{key:'materials',label:'Materiais utilizados',type:'textarea',wide:true},
         {key:'final_notes',label:'Observações finais',type:'textarea',wide:true}

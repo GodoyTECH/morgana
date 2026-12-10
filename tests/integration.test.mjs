@@ -284,7 +284,7 @@ test('SQL do Neon e primeiro acesso pelo navegador em banco vazio',async()=>{
     await rows(sql);
     await migrate();
     const migrations=await rows('SELECT file FROM schema_migrations ORDER BY file');
-    assert.equal(migrations.length,4);
+    assert.equal(migrations.length,5);
     delete process.env.MORGANA_SETUP_TOKEN;
     await signIn.post('/api/setup').send(setup).expect(404);
     process.env.MORGANA_SETUP_TOKEN=token;
@@ -447,4 +447,76 @@ test('os três aplicativos têm sessões independentes e login restrito ao perfi
   assert.equal((await browser.get('/api/app/morador/session').expect(200)).body.user.role,'resident');
   assert.equal((await browser.get('/api/session').expect(200)).body.user.role,'admin');
   await request(app).get('/api/app/gestao/dashboard').expect(401);
+});
+
+test('atendimento inicia o cronômetro do zelador, soma pausas e entra no relatório',async()=>{
+  const worker=await login('zelador');
+  const newTicket=async(description)=>(await resident.post('/api/tickets').send({
+    category:'Elétrica',priority:'Normal',location:'Área comum',description
+  }).expect(201)).body.ticket;
+  const today=localDate();
+  const range='/api/work?from='+today+'&to='+today;
+  const initial=(await worker.get(range).expect(200)).body.days.reduce((sum,day)=>sum+day.seconds,0);
+  const call=await newTicket('Trocar luminária do corredor');
+  const path='/api/tickets/'+call.id;
+
+  const opened=(await worker.patch(path).send({status:'Em andamento'}).expect(200)).body;
+  assert.equal(opened.work_timer,'started');
+  const first=(await worker.get(range).expect(200)).body.active;
+  assert.equal(first.maintenance_ticket_id,call.id);
+  await worker.post('/api/work/start').send({}).expect(409);
+
+  await rows("UPDATE work_sessions SET started_at=now()-interval '20 minutes' WHERE id=$1",[first.id]);
+  await worker.patch(path).send({status:'Aguardando material'}).expect(200);
+  assert.equal((await worker.get(range)).body.active,null);
+
+  await worker.patch(path).send({status:'Em andamento'}).expect(200);
+  const second=(await worker.get(range)).body.active;
+  assert.equal(second.maintenance_ticket_id,call.id);
+  await worker.patch(path).send({status:'Em andamento'}).expect(200);
+  assert.equal((await worker.get(range)).body.active.id,second.id);
+  await rows("UPDATE work_sessions SET started_at=now()-interval '10 minutes' WHERE id=$1",[second.id]);
+  await rows("UPDATE work_sessions SET started_at=started_at-interval '20 minutes',ended_at=ended_at-interval '20 minutes' WHERE id=$1",[first.id]);
+  await admin.patch(path).send({status:'Concluído',resolution:'Luminária substituída',outcome:'Testada'}).expect(200);
+  const report=(await worker.get(range)).body;
+  assert.equal(report.active,null);
+  const sessions=report.days.flatMap(day=>day.sessions).filter(session=>session.maintenance_ticket_id===call.id);
+  assert.equal(sessions.length,2);
+  assert.ok(sessions.every(session=>session.ticket_number===call.number));
+  const elapsed=sessions.reduce((sum,session)=>sum+session.seconds,0);
+  assert.ok(elapsed>=1800 && elapsed<1805);
+  assert.equal(report.days.reduce((sum,day)=>sum+day.seconds,0),initial+elapsed);
+  assert.equal(Number((await worker.get(path)).body.work.seconds),elapsed);
+
+  const clock=(await worker.post('/api/work/start').send({}).expect(201)).body;
+  const next=await newTicket('Fixar interruptor');
+  assert.equal((await worker.patch('/api/tickets/'+next.id).send({status:'Em andamento'}).expect(200)).body.work_timer,'already_running');
+  await worker.patch('/api/tickets/'+next.id).send({status:'Concluído',resolution:'Interruptor fixado',outcome:'Testado'}).expect(200);
+  assert.equal((await worker.get(range)).body.active.id,clock.id);
+  await worker.post('/api/work/stop').send({}).expect(200);
+});
+
+test('serviço antigo pode entrar no relatório sem repetir o tempo do cronômetro',async()=>{
+  const worker=await login('zelador');
+  const workerId=(await worker.get('/api/session')).body.user.id;
+  const date=new Date(Date.parse(localDate()+'T12:00:00Z')-6*86400000).toISOString().slice(0,10);
+  const call=(await resident.post('/api/tickets').send({
+    category:'Hidráulica',priority:'Normal',location:'Área comum',description:'Serviço concluído antes da integração'
+  }).expect(201)).body.ticket;
+  const path='/api/tickets/'+call.id;
+  await worker.patch(path).send({status:'Concluído',resolution:'Registro reparado',outcome:'Sem vazamento'}).expect(200);
+  assert.equal((await worker.get(path)).body.work,null);
+  await rows('INSERT INTO work_days(user_id,work_date,rent_percent) VALUES($1,$2,50) ON CONFLICT DO NOTHING',[workerId,date]);
+  await rows('INSERT INTO work_sessions(user_id,work_date,started_at,ended_at,hourly_rate) VALUES($1,$2,$3,$4,60)',
+    [workerId,date,date+'T09:30:00-03:00',date+'T10:30:00-03:00']);
+  const interval={start:date+'T09:00',end:date+'T10:00'};
+  await resident.post(path+'/work').send(interval).expect(403);
+  const attempts=await Promise.all([worker.post(path+'/work').send(interval),worker.post(path+'/work').send(interval)]);
+  assert.deepEqual(attempts.map(response=>response.status).sort(),[201,409]);
+  const {days}=(await worker.get('/api/work?from='+date+'&to='+date).expect(200)).body;
+  assert.equal(days[0].seconds,5400);
+  const session=days[0].sessions.find(item=>item.maintenance_ticket_id===call.id);
+  assert.equal(session.seconds,1800);
+  assert.equal(session.covered_seconds,1800);
+  assert.equal(session.gross,30);
 });

@@ -1,10 +1,11 @@
+import { ensureWorkDay, recordServiceHours, startWorkSession, workInterval } from './work-hours.mjs';
 import express from 'express';
 import helmet from 'helmet';
 import bcrypt from 'bcryptjs';
 import { z, ZodError } from 'zod';
 import { rows, transaction } from './db.mjs';
-import { HttpError, identifier, authenticate, readSession, closeSession, signedIn, staff, write, hashPassword, canWrite, protectOrigin, isProduction, workCheckpoint, traceLogin, loginPassword, openSession } from './security.mjs';
-import { schemas, selectors, saveRecord, first, audit, localDate, shiftDays, cents, charges, activeResident, tickets, publicListings, workReport, day, dueDay, short, optional, money, phone, email, categories, ticketStates } from './models.mjs';
+import { HttpError, identifier, authenticate, readSession, closeSession, signedIn, staff, write, hashPassword, canWrite, protectOrigin, isProduction, workCheckpoint, canTrackWork, traceLogin, loginPassword, openSession } from './security.mjs';
+import { schemas, selectors, saveRecord, first, audit, localDate, shiftDays, cents, charges, activeResident, tickets, publicListings, workReport, serviceHoursAvailable, day, dueDay, short, optional, money, phone, email, categories, ticketStates } from './models.mjs';
 import { media, readPublicPhoto } from './media.mjs';
 import { publicDemo } from './public-demo.mjs';
 import { createFirstAdmin, recoverManager } from './setup.mjs';
@@ -73,7 +74,10 @@ api.get('/tickets/:id',async (req,res)=>{
   const resident=req.user.role==='resident'?await activeResident(req.user.id):null;
   const ticket=first(await tickets(resident?.id,resident?.unit_id,id));
   const history=await rows('SELECT h.detail,h.created_at,u.name FROM ticket_history h JOIN users u ON u.id=h.actor_id WHERE h.ticket_id=$1 ORDER BY h.created_at',[id]);
-  res.json({ticket,history});
+  const workHoursAvailable=canWrite(req.user,'manage_maintenance')&&await serviceHoursAvailable();
+  const [work]=workHoursAvailable?await rows(`SELECT bool_or(ended_at IS NULL) AS active, sum(counted_seconds)::bigint AS seconds
+    FROM work_session_hours WHERE maintenance_ticket_id=$1 HAVING count(*)>0`,[id]):[];
+  res.json({ticket,history,workHoursAvailable,work:work||null});
 });
 api.post('/tickets',async (req,res)=>{
   const input=z.object({resident_id:identifier.optional(),category:z.enum(categories),location:short(),description:short(3000),priority:z.enum(['Normal','Alta','Urgente'])}).parse(req.body);
@@ -256,13 +260,41 @@ api.patch('/tickets/:id',write('manage_maintenance'),async (req,res)=>{
     const existing=first(await rows('SELECT status FROM maintenance_tickets WHERE id=$1 FOR UPDATE',[id],db));
     if(['Concluído','Cancelado'].includes(existing.status)) throw new HttpError(409,'Este chamado já foi encerrado.');
     const ticket=first(await rows(`UPDATE maintenance_tickets SET status=$2,
-      assigned_to=CASE WHEN $2 IN ('Em andamento','Concluído') THEN $3 ELSE assigned_to END,
+      assigned_to=CASE WHEN $2='Em andamento' AND status<>$2 THEN $3
+        WHEN $2='Concluído' THEN coalesce(assigned_to,$3) ELSE assigned_to END,
       started_at=CASE WHEN $2='Em andamento' THEN coalesce(started_at,now()) ELSE started_at END,
       closed_at=CASE WHEN $2 IN ('Concluído','Cancelado') THEN now() ELSE closed_at END,
       resolution=nullif($4,''),outcome=nullif($5,''),extra_problem=$6,materials=$7,final_notes=$8 WHERE id=$1 RETURNING *`,
     [id,input.status,req.user.id,input.resolution,input.outcome,input.extra_problem,input.materials,input.final_notes],db));
     await ticketEvent(db,id,req.user.id,existing.status+' → '+input.status);
+    if(existing.status!==input.status && await serviceHoursAvailable(db)) {
+      if(input.status==='Em andamento' && canTrackWork(req.user)) {
+        const session=await startWorkSession(db,req.user.id,id);
+        if(!session) {
+          const [active]=await rows('SELECT maintenance_ticket_id FROM work_sessions WHERE user_id=$1 AND ended_at IS NULL',[req.user.id],db);
+          if(active?.maintenance_ticket_id && active.maintenance_ticket_id!==id) {
+            throw new HttpError(409,'Pause ou conclua o atendimento que já está contando horas.');
+          }
+        }
+        return {...ticket,work_timer:session?'started':'already_running'};
+      }
+      if(existing.status==='Em andamento') {
+        const [session]=await rows(`UPDATE work_sessions SET ended_at=clock_timestamp()
+          WHERE maintenance_ticket_id=$1 AND ended_at IS NULL RETURNING id`,[id],db);
+        if(session)await audit(db,req.user.id,'stop','work_sessions',session.id,{ticket_id:id});
+      }
+    }
     return ticket;
+  }));
+});
+
+api.post('/tickets/:id/work',write('manage_maintenance'),async (req,res)=>{
+  const id=identifier.parse(req.params.id);
+  const interval=workInterval.parse(req.body);
+  result(res,await transaction(async db=>{
+    const ticket=first(await rows('SELECT id,status,assigned_to FROM maintenance_tickets WHERE id=$1 FOR UPDATE',[id],db));
+    if(ticket.status!=='Concluído')throw new HttpError(409,'Conclua o serviço antes de lançar as horas.');
+    return recordServiceHours(db,ticket,req.user,interval);
   }));
 });
 
@@ -279,24 +311,16 @@ api.get('/work',async(req,res)=>{
   ]);
   res.json({days,active:active||null,workers,settings,today,serverTime:new Date().toISOString()});
 });
-async function ensureWorkDay(db,user,date) {
-  await rows(`INSERT INTO work_days(user_id,work_date,rent_percent)
-    SELECT $1,$2,rent_percent FROM work_settings ON CONFLICT DO NOTHING`,[user,date],db);
-}
 api.post('/work/start',workCheckpoint,async (req,res)=>{
-  const user=req.user.id;
-  const today=localDate();
   result(res,await transaction(async db=>{
-    await ensureWorkDay(db,user,today);
-    const entry=first(await rows(`INSERT INTO work_sessions(user_id,work_date,hourly_rate)
-      SELECT $1,$2,hourly_rate FROM work_settings RETURNING *`,[user,today],db));
-    await audit(db,user,'start','work_sessions',entry.id);
-    return entry;
+    const session=await startWorkSession(db,req.user.id);
+    if(!session) throw new HttpError(409,'Já existe uma sessão aberta.');
+    return session;
   }));
 });
 api.post('/work/stop',workCheckpoint,async (req,res)=>{
   res.json(await transaction(async db=>{
-    const entry=first(await rows('UPDATE work_sessions SET ended_at=now() WHERE user_id=$1 AND ended_at IS NULL RETURNING *',[req.user.id],db),'Nenhuma sessão em andamento.');
+    const entry=first(await rows('UPDATE work_sessions SET ended_at=clock_timestamp() WHERE user_id=$1 AND ended_at IS NULL RETURNING *',[req.user.id],db),'Nenhuma sessão em andamento.');
     await audit(db,req.user.id,'stop','work_sessions',entry.id);
     return entry;
   }));

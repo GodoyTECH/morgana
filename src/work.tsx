@@ -11,6 +11,12 @@ const changeMonth=(month:string,delta:number)=>{
 };
 const workPath=(from:string,to:string)=>'/work?from='+from+'&to='+to;
 const total=(list:RecordData[],key:string)=>list.reduce((sum,row)=>sum+Number(row[key]||0),0);
+const workSource=(row:RecordData)=>row.ticket_number?'Manutenção MK-'+String(row.ticket_number).padStart(6,'0'):'Cronômetro';
+function countedTime(row:RecordData) {
+  if(!row.ended_at)return 'Em andamento';
+  if(row.covered_seconds)return duration(row.seconds)+' · '+duration(row.covered_seconds)+' já contabilizado';
+  return duration(row.seconds);
+}
 function workTotals(days:RecordData[]) {
   return {seconds:total(days,'seconds'),sessions:days.flatMap(x=>x.sessions).filter(x=>x.ended_at).length,gross:total(days,'gross'),deductions:total(days,'deductions'),net:total(days,'net'),rent:total(days,'rent'),personal:total(days,'personal'),debt:total(days,'debt')};
 }
@@ -59,7 +65,7 @@ export function Work({user,view}:{user:User;view:'clock'|'calendar'|'discounts'}
     <Success message={message}/><ErrorNotice message={failure||source.error}/>
     {!source.data&&!source.error&&<Loading/>}
     {source.data&&<>
-      {view==='clock'&&<section className="card checkpoint"><div><span className="metric-icon gold"><Clock3 size={23}/></span><div><h2>{active?'Trabalho em andamento':'Sessão de trabalho'}</h2><p>{active?'Iniciada em '+dateLabel(active.started_at)+' às '+hour(active.started_at):'Valor configurado: '+brl(source.data.settings.hourly_rate)+' por hora'}</p></div></div><strong>{duration(active?(now+offset-Date.parse(active.started_at))/1000:0)}</strong>
+      {view==='clock'&&<section className="card checkpoint"><div><span className="metric-icon gold"><Clock3 size={23}/></span><div><h2>{active?(active.maintenance_ticket_id?'Atendimento em andamento':'Trabalho em andamento'):'Sessão de trabalho'}</h2><p>{active?'Iniciada em '+dateLabel(active.started_at)+' às '+hour(active.started_at):'Valor configurado: '+brl(source.data.settings.hourly_rate)+' por hora'}</p></div></div><strong>{duration(active?(now+offset-Date.parse(active.started_at))/1000:0)}</strong>
         {(user.role==='admin'||user.role==='caretaker')&&<button className="btn primary" disabled={busy} onClick={()=>action(()=>api('/work/'+(active?'stop':'start'),'POST'),active?'Sessão finalizada.':'Sessão iniciada.')}>{active?<Square size={17}/>:<Play size={17}/>} {active?'Finalizar trabalho':'Iniciar trabalho'}</button>}</section>}
       <div className="toolbar split"><div className="month-nav"><button className="icon-btn" aria-label="Mês anterior" onClick={()=>move(-1)}><ChevronLeft size={19}/></button><strong>{periodLabel(month)}</strong><button className="icon-btn" aria-label="Próximo mês" onClick={()=>move(1)}><ChevronRight size={19}/></button></div><label className="month-input"><CalendarDays size={18}/><input type="month" aria-label="Selecionar mês e ano" value={month} onChange={event=>{if(event.target.value){setMonth(event.target.value);setSelected(event.target.value+'-01');}}}/></label></div>
       {view==='calendar'?<div className="calendar-layout"><section className="card panel calendar">
@@ -72,7 +78,7 @@ export function Work({user,view}:{user:User;view:'clock'|'calendar'|'discounts'}
         })}</div><div className="calendar-key"><span>● Trabalho</span><span>● Desconto</span><span>● Manutenção</span></div>
       </section><section className="card panel"><div className="panel-header"><div><h2>{dateLabel(selected)}</h2><p>Atividades do dia</p></div></div>
         {selectedDays.length||selectedTickets.length?<><Financial days={selectedDays}/><h3>Sessões e descontos</h3><ul className="plain-list">{selectedDays.flatMap((row:RecordData)=>[
-          ...row.sessions.map((item:RecordData)=><li key={item.id}>{row.name} · {hour(item.started_at)}–{hour(item.ended_at)} · {duration(item.seconds)} · {brl(item.gross)}</li>),
+          ...row.sessions.map((item:RecordData)=><li key={item.id}>{row.name} · {workSource(item)} · {hour(item.started_at)}–{hour(item.ended_at)} · {countedTime(item)} · {brl(item.gross)}</li>),
           ...row.discounts.map((item:RecordData)=><li key={item.id}>{item.reason} · {brl(item.amount)} {item.notes&&'· '+item.notes}</li>)
         ])}</ul>{selectedTickets.length>0&&<><h3>Serviços concluídos</h3><ul className="plain-list">{selectedTickets.map(item=><li key={item.id}>{item.protocol} · {item.resolution}</li>)}</ul></>}</>:<Empty title="Dia sem atividades" description="Selecione outro dia para consultar os registros."/>}
       </section></div>:<>
@@ -80,7 +86,7 @@ export function Work({user,view}:{user:User;view:'clock'|'calendar'|'discounts'}
       <section className="card panel"><div className="panel-header"><div><h2>{view==='discounts'?'Lançamentos do período':'Sessões do período'}</h2><p>{periodLabel(month)}</p></div></div>
         {view==='discounts'?<DataTable items={discounts} columns={[{label:'Data',render:x=>dateLabel(x.work_date)},{label:'Zelador',key:'name'},{label:'Motivo',key:'reason'},{label:'Observação',key:'notes'},{label:'Valor',render:x=>brl(x.amount)}]}
           actions={row=><div className="row-actions"><button className="btn small secondary" onClick={()=>setEdit(row)}>Editar</button><button className="icon-btn" aria-label="Excluir desconto" disabled={busy} onClick={()=>{if(confirm('Excluir este desconto do cálculo?'))void action(()=>api('/discounts/'+row.id,'DELETE'),'Desconto excluído.');}}><Trash2 size={16}/></button></div>}/>:
-        <DataTable items={sessions} columns={[{label:'Data',render:x=>dateLabel(x.work_date)},{label:'Zelador',key:'name'},{label:'Início',render:x=>hour(x.started_at)},{label:'Fim',render:x=>hour(x.ended_at)},{label:'Duração',render:x=>x.ended_at?duration(x.seconds):'Em andamento'},{label:'Valor/hora',render:x=>brl(x.hourly_rate)},{label:'Bruto',render:x=>brl(x.gross)}]}/>}
+        <DataTable items={sessions} columns={[{label:'Data',render:x=>dateLabel(x.work_date)},{label:'Zelador',key:'name'},{label:'Origem',render:workSource},{label:'Início',render:x=>hour(x.started_at)},{label:'Fim',render:x=>hour(x.ended_at)},{label:'Horas contabilizadas',render:countedTime},{label:'Valor/hora',render:x=>brl(x.hourly_rate)},{label:'Bruto',render:x=>brl(x.gross)}]}/>}
       </section></>}
     </>}
     {edit&&<Modal title={edit.id?'Editar desconto':'Novo desconto'} onClose={()=>setEdit(null)}><Form fields={discountFields} initial={edit} onSave={async value=>{await api('/discounts'+(edit.id?'/'+edit.id:''),edit.id?'PATCH':'POST',value);setEdit(null);source.reload();setMessage('Desconto salvo.');}}/></Modal>}
@@ -102,11 +108,11 @@ export function Reports() {
     setFrom(value==='Diário'?today:value==='Semanal'?addDays(today,-6):today.slice(0,8)+'01');
   }
   const sessions=days.flatMap((row:RecordData)=>row.sessions.map((x:RecordData)=>({...x,name:row.name})));
-  const timeRows=sessions.map((x:RecordData)=>[dateLabel(x.work_date),x.name,hour(x.started_at),hour(x.ended_at),duration(x.seconds),Number(x.hourly_rate),x.gross]);
+  const timeRows=sessions.map((x:RecordData)=>[dateLabel(x.work_date),x.name,workSource(x),hour(x.started_at),hour(x.ended_at),countedTime(x),Number(x.hourly_rate),x.gross]);
   const discounts=days.flatMap((row:RecordData)=>row.discounts.map((x:RecordData)=>({...x,name:row.name})));
   const values=workTotals(days);
   const rowsExport=type==='Horas trabalhadas'?[
-    ['Data','Zelador','Início','Fim','Duração','Valor por hora','Bruto'],...timeRows,
+    ['Data','Zelador','Origem','Início','Fim','Horas contabilizadas','Valor por hora','Bruto'],...timeRows,
     [],['Descontos','Data','Zelador','Motivo','Observação','Valor'],...discounts.map((x:RecordData)=>['Desconto',dateLabel(x.work_date),x.name,x.reason,x.notes,Number(x.amount)]),
     [],['Bruto','Descontos','Líquido','Aluguel','Pagamento pessoal','Saldo devedor'],[values.gross,values.deductions,values.net,values.rent,values.personal,values.debt]
   ]:type==='Financeiro'?[
@@ -131,7 +137,7 @@ export function Reports() {
     <div className="toolbar"><Select label="Relatório" value={type} onChange={setType} options={options(['Horas trabalhadas','Financeiro','Manutenção'])}/><Select label="Período" value={range} onChange={change} options={options(['Diário','Semanal','Mensal','Personalizado'])}/>
       <label className="inline-field">De <input type="date" value={from} onChange={event=>{if(event.target.value){setFrom(event.target.value);setRange('Personalizado');}}}/></label><label className="inline-field">Até <input type="date" value={to} onChange={event=>{if(event.target.value){setTo(event.target.value);setRange('Personalizado');}}}/></label></div>
     {!activeSource.data&&!activeSource.error?<Loading/>:type==='Horas trabalhadas'?<><Financial days={days}/><section className="card panel"><div className="panel-header"><div><h2>Detalhamento das sessões</h2><p>{values.sessions} sessões concluídas</p></div></div><DataTable items={sessions} columns={[
-      {label:'Data',render:x=>dateLabel(x.work_date)},{label:'Zelador',key:'name'},{label:'Início',render:x=>hour(x.started_at)},{label:'Fim',render:x=>hour(x.ended_at)},{label:'Duração',render:x=>duration(x.seconds)},{label:'Valor/hora',render:x=>brl(x.hourly_rate)},{label:'Bruto',render:x=>brl(x.gross)}]}/></section></>:
+      {label:'Data',render:x=>dateLabel(x.work_date)},{label:'Zelador',key:'name'},{label:'Origem',render:workSource},{label:'Início',render:x=>hour(x.started_at)},{label:'Fim',render:x=>hour(x.ended_at)},{label:'Horas contabilizadas',render:countedTime},{label:'Valor/hora',render:x=>brl(x.hourly_rate)},{label:'Bruto',render:x=>brl(x.gross)}]}/></section></>:
     <><div className="simple-metrics">{(type==='Financeiro'?
       [['Previsto',brl(total(entries,'total'))],['Recebido no período',brl(total(receipts,'amount'))],['Saldo atual',brl(total(entries,'balance'))],
        ['Em atraso',brl(total(entries.filter(row=>row.due_on<today),'balance'))],['Descontos',brl(total(entries,'discount'))]]:

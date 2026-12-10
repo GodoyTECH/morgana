@@ -91,17 +91,23 @@ export async function publicListings() {
     FROM listings l JOIN units u ON u.id=l.unit_id JOIN properties p ON p.id=u.property_id
     WHERE l.published AND p.active AND u.status='Disponível' ORDER BY l.title`);
 }
+export async function serviceHoursAvailable(db) {
+  const [schema] = await rows("SELECT to_regclass('work_session_hours') IS NOT NULL AS available", [], db);
+  return schema.available;
+}
 export async function workReport(from, to, userId = null) {
   const args = [from,to,userId];
+  const sessionSource = await serviceHoursAvailable() ? 'work_session_hours' : 'work_sessions';
   const days = await rows(`SELECT d.work_date::text,d.user_id,d.rent_percent,u.name,
-    COALESCE((SELECT jsonb_agg(to_jsonb(s) ORDER BY s.started_at) FROM work_sessions s WHERE s.user_id=d.user_id AND s.work_date=d.work_date),'[]') AS sessions,
+    COALESCE((SELECT jsonb_agg(to_jsonb(s) ORDER BY s.started_at) FROM ${sessionSource} s WHERE s.user_id=d.user_id AND s.work_date=d.work_date),'[]') AS sessions,
     COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at) FROM work_discounts x WHERE x.user_id=d.user_id AND x.work_date=d.work_date AND x.deleted_at IS NULL),'[]') AS discounts
     FROM work_days d JOIN users u ON u.id=d.user_id WHERE d.work_date BETWEEN $1 AND $2
     AND ($3::uuid IS NULL OR d.user_id=$3) ORDER BY d.work_date DESC,u.name`,args);
   return days.map(item => {
     const sessions = item.sessions.map(session => {
-      const seconds = session.ended_at ? Math.max(0,Math.floor((Date.parse(session.ended_at) - Date.parse(session.started_at))/1000)) : 0;
-      return {...session,seconds,gross:Math.round(seconds * cents(session.hourly_rate) / 3600) / 100};
+      const elapsed = session.ended_at ? Math.max(0,Math.floor((Date.parse(session.ended_at) - Date.parse(session.started_at))/1000)) : 0;
+      const seconds = Number(session.counted_seconds ?? elapsed);
+      return {...session,seconds,covered_seconds:Math.max(0,elapsed-seconds),gross:Math.round(seconds * cents(session.hourly_rate) / 3600) / 100};
     });
     const gross = sessions.reduce((sum,s) => sum + cents(s.gross),0);
     const deductions = item.discounts.reduce((sum,x) => sum + cents(x.amount),0);
