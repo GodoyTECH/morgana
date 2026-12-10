@@ -1,13 +1,13 @@
 import { z } from 'zod';
 import { rows } from './db.mjs';
 import { HttpError, canTrackWork } from './security.mjs';
-import { audit, localDate, serviceHoursAvailable } from './models.mjs';
+import { audit, localDate, money, serviceHoursAvailable } from './models.mjs';
 
 const localTimestamp = z.iso.datetime({local:true}).refine(
   value => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(value),
   'Informe a data e o horário de Brasília.'
 );
-export const workInterval = z.object({start:localTimestamp,end:localTimestamp});
+export const workInterval = z.object({start:localTimestamp,end:localTimestamp,hourly_rate:money.optional()});
 
 export async function ensureWorkDay(db,user,date) {
   await rows(`INSERT INTO work_days(user_id,work_date,rent_percent)
@@ -50,9 +50,9 @@ export async function recordServiceHours(db,ticket,actor,interval) {
   const date=localDate(period.started_at);
   await ensureWorkDay(db,worker,date);
   const [session] = await rows(`INSERT INTO work_sessions(user_id,work_date,started_at,ended_at,hourly_rate,maintenance_ticket_id)
-    SELECT $1,$2,$3,$4,hourly_rate,$5 FROM work_settings
+    SELECT $1,$2,$3,$4,coalesce($6::numeric,hourly_rate),$5 FROM work_settings
     RETURNING id`,
-  [worker,date,period.started_at,period.ended_at,ticket.id],db);
-  await audit(db,actor.id,'record-service','work_sessions',session.id,{ticket_id:ticket.id});
+  [worker,date,period.started_at,period.ended_at,ticket.id,interval.hourly_rate??null],db);
+  await audit(db,actor.id,'record-service','work_sessions',session.id,{ticket_id:ticket.id,hourly_rate:interval.hourly_rate});
   return session;
 }

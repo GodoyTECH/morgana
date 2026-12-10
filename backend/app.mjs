@@ -82,10 +82,13 @@ api.get('/tickets/:id',async (req,res)=>{
   const resident=req.user.role==='resident'?await activeResident(req.user.id):null;
   const ticket=first(await tickets(resident?.id,resident?.unit_id,id));
   const history=await rows('SELECT h.detail,h.created_at,u.name FROM ticket_history h JOIN users u ON u.id=h.actor_id WHERE h.ticket_id=$1 ORDER BY h.created_at',[id]);
-  const workHoursAvailable=canWrite(req.user,'manage_maintenance')&&await serviceHoursAvailable();
-  const [work]=workHoursAvailable?await rows(`SELECT bool_or(ended_at IS NULL) AS active, sum(counted_seconds)::bigint AS seconds
+  const canRecordHours=canWrite(req.user,'manage_maintenance');
+  const canAdjustRate=canWrite(req.user,'manage_settings');
+  const hasWorkHours=(canRecordHours||canAdjustRate)&&await serviceHoursAvailable();
+  const [work]=hasWorkHours?await rows(`SELECT bool_or(ended_at IS NULL) AS active, sum(counted_seconds)::bigint AS seconds,
+    CASE WHEN min(hourly_rate)=max(hourly_rate) THEN min(hourly_rate) END AS hourly_rate
     FROM work_session_hours WHERE maintenance_ticket_id=$1 HAVING count(*)>0`,[id]):[];
-  res.json({ticket,history,workHoursAvailable,work:work||null});
+  res.json({ticket,history,workHoursAvailable:canRecordHours&&hasWorkHours,work:work||null});
 });
 api.post('/tickets',async (req,res)=>{
   const input=z.object({resident_id:identifier.optional(),category:z.enum(categories),location:short(),description:short(3000),priority:z.enum(['Normal','Alta','Urgente'])}).parse(req.body);
@@ -299,11 +302,30 @@ api.patch('/tickets/:id',write('manage_maintenance'),async (req,res)=>{
 api.post('/tickets/:id/work',write('manage_maintenance'),async (req,res)=>{
   const id=identifier.parse(req.params.id);
   const interval=workInterval.parse(req.body);
+  if(interval.hourly_rate!==undefined&&!canWrite(req.user,'manage_settings')){
+    throw new HttpError(403,'Sua conta não pode definir o valor por hora do chamado.');
+  }
   result(res,await transaction(async db=>{
     const ticket=first(await rows('SELECT id,status,assigned_to FROM maintenance_tickets WHERE id=$1 FOR UPDATE',[id],db));
     if(ticket.status!=='Concluído')throw new HttpError(409,'Conclua o serviço antes de lançar as horas.');
     return recordServiceHours(db,ticket,req.user,interval);
   }));
+});
+
+api.patch('/tickets/:id/work',write('manage_settings'),async (req,res)=>{
+  const id=identifier.parse(req.params.id);
+  const {hourly_rate}=z.object({hourly_rate:money}).parse(req.body);
+  await transaction(async db=>{
+    first(await rows('SELECT id FROM maintenance_tickets WHERE id=$1 FOR UPDATE',[id],db));
+    if(!await serviceHoursAvailable(db)) throw new HttpError(503,'Aplique a migração de horas de manutenção.');
+    const sessions=await rows('SELECT id,hourly_rate FROM work_sessions WHERE maintenance_ticket_id=$1 FOR UPDATE',[id],db);
+    if(!sessions.length)throw new HttpError(409,'Lance as horas do serviço antes de editar o valor por hora.');
+    const changed=sessions.filter(session=>Number(session.hourly_rate)!==hourly_rate);
+    if(!changed.length)return;
+    await rows('UPDATE work_sessions SET hourly_rate=$2 WHERE maintenance_ticket_id=$1 AND hourly_rate<>$2',[id,hourly_rate],db);
+    await audit(db,req.user.id,'update-service-rate','maintenance_tickets',id,{hourly_rate,previous:changed});
+  });
+  res.json({ok:true});
 });
 
 api.get('/work',async(req,res)=>{

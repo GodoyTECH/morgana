@@ -504,6 +504,25 @@ test('atendimento inicia o cronômetro do zelador, soma pausas e entra no relat�
     const scoped=(await manager.get(range+'&user_id='+clock.user_id).expect(200)).body.days;
     assert.deepEqual(scoped,[zelador]);
   }
+
+  await rows('UPDATE work_sessions SET hourly_rate=0 WHERE maintenance_ticket_id=$1',[call.id]);
+  assert.equal((await admin.get(path).expect(200)).body.work.hourly_rate,'0.00');
+  await worker.patch(path+'/work').send({hourly_rate:25.50}).expect(403);
+  await owner.patch(path+'/work').send({hourly_rate:25.50}).expect(403);
+  await admin.patch(path+'/work').send({hourly_rate:25.501}).expect(400);
+  await admin.patch('/api/tickets/'+next.id+'/work').send({hourly_rate:25.50}).expect(409);
+  await admin.patch(path+'/work').send({hourly_rate:25.50}).expect(200);
+  assert.equal((await admin.get(path).expect(200)).body.work.hourly_rate,'25.50');
+  const updated=(await worker.get(range).expect(200)).body;
+  assert.equal(updated.settings.hourly_rate,clock.hourly_rate);
+  const day=updated.days.find(item=>item.user_id===clock.user_id);
+  assert.equal(day.seconds,zelador.seconds);
+  for(const session of day.sessions.filter(item=>item.maintenance_ticket_id===call.id)){
+    assert.equal(Number(session.hourly_rate),25.50);
+    assert.equal(session.gross,Math.round(session.seconds*2550/3600)/100);
+  }
+  assert.equal(Number(day.sessions.find(item=>item.id===clock.id).hourly_rate),Number(clock.hourly_rate));
+  assert.deepEqual((await admin.get(range+'&user_id='+clock.user_id).expect(200)).body.days,[day]);
 });
 
 test('serviço antigo pode entrar no relatório sem repetir o tempo do cronômetro',async()=>{
@@ -521,6 +540,7 @@ test('serviço antigo pode entrar no relatório sem repetir o tempo do cronômet
     [workerId,date,date+'T09:30:00-03:00',date+'T10:30:00-03:00']);
   const interval={start:date+'T09:00',end:date+'T10:00'};
   await resident.post(path+'/work').send(interval).expect(403);
+  await worker.post(path+'/work').send({...interval,hourly_rate:48}).expect(403);
   const attempts=await Promise.all([worker.post(path+'/work').send(interval),worker.post(path+'/work').send(interval)]);
   assert.deepEqual(attempts.map(response=>response.status).sort(),[201,409]);
   const {days}=(await worker.get('/api/work?from='+date+'&to='+date).expect(200)).body;
