@@ -1,3 +1,4 @@
+import { TutorialButton } from './tutorial';
 import { useState } from 'react';
 import { ClipboardList, Copy, ExternalLink, LayoutGrid, List, Plus, Wrench } from 'lucide-react';
 import { api, brl, copy, dateLabel, duration, hour, localClock } from './services';
@@ -17,7 +18,7 @@ export function NewTicket({resident,profile,onClose,saved}:{resident:boolean;pro
   const [created,setCreated]=useState<RecordData|null>(null),[files,setFiles]=useState<File[]>([]),[failure,setFailure]=useState('');
   const staffList=useData<RecordData[]>(resident?null:'/maintenance/occupants');
   const fields=resident?formFields:[{key:'resident_id',label:'Morador e unidade',type:'select',options:(Array.isArray(staffList.data)?staffList.data:[]).filter(row=>row.unit_name).map(row=>({value:row.id,label:row.name+' · '+row.unit_name})),required:true} as Field,...formFields];
-  return <Modal title={created?'Chamado registrado':'Novo chamado'} onClose={onClose}>
+  return <Modal help={<TutorialButton topic={resident?'support':'maintenance'}/>} title={created?'Chamado registrado':'Novo chamado'} onClose={onClose}>
     {created?<><Success message={'Protocolo '+created.ticket.protocol+' registrado.'}/><ErrorNotice message={failure}/>{created.whatsapp?
       <><p>Confirme o envio no WhatsApp para avisar o zelador.</p><a className="btn primary" href={created.whatsapp} target="_blank" rel="noreferrer">Abrir WhatsApp <ExternalLink size={16}/></a></>:
       <Info>O zelador ainda não configurou um número de WhatsApp. O chamado está disponível no sistema.</Info>}<button className="btn secondary followup" onClick={onClose}>Fechar</button></>:
@@ -70,7 +71,7 @@ export function TicketDetail({id,user,onClose,saved}:{id:string;user:User;onClos
     setBusy(true);setFailure('');
     try{await change({status:'Em andamento'});}catch(error){setFailure((error as Error).message);}finally{setBusy(false);}
   }
-  return <Modal title={ticket?ticket.protocol+' · '+ticket.category:'Detalhes do chamado'} onClose={onClose}>
+  return <Modal help={<TutorialButton topic={resident?'support':'service'}/>} title={ticket?ticket.protocol+' · '+ticket.category:'Detalhes do chamado'} onClose={onClose}>
     <ErrorNotice message={source.error||failure}/><Success message={notice}/>{!ticket&&!source.error&&<Loading/>}
     {ticket&&<><div className="ticket-badges"><Badge value={ticket.status}/><Badge value={ticket.priority}/></div>
       <h3>{ticket.description}</h3><dl className="detail-list">
@@ -127,7 +128,7 @@ export function Maintenance({user,detail,go}:{user:User;detail:string;go:(path:s
   const [open,setOpen]=useState(false),[status,setStatus]=useState(''),[view,setView]=useState('list');
   const rows=(source.data||[]).filter(row=>!status||row.status===status);
   const see=(id:string)=>go('/manutencao?chamado='+id);
-  return <><PageTitle title="Manutenção" description="Acompanhe solicitações, atendimentos e serviços realizados." actions={can(user,'manage_maintenance')&&<button className="btn primary" onClick={()=>setOpen(true)}><Plus size={18}/> Novo chamado</button>}/>
+  return <><PageTitle help={<TutorialButton topic="maintenance"/>} title="Manutenção" description="Acompanhe solicitações, atendimentos e serviços realizados." actions={can(user,'manage_maintenance')&&<button className="btn primary" onClick={()=>setOpen(true)}><Plus size={18}/> Novo chamado</button>}/>
     <div className="toolbar split"><Select label="Situação" value={status} onChange={setStatus} options={[{label:'Todas as situações',value:''},...options(ticketStates)]}/>
       <div className="segmented"><button className={view==='list'?'active':''} onClick={()=>setView('list')}><List size={17}/> Lista</button><button className={view==='board'?'active':''} onClick={()=>setView('board')}><LayoutGrid size={17}/> Quadro</button></div></div>
     <ErrorNotice message={source.error}/>{!source.data&&!source.error?<Loading/>:view==='list'?<section className="card content-card"><DataTable items={rows} columns={ticketColumns} actions={row=><button className="btn small secondary" onClick={()=>see(row.id)}>Detalhes</button>}/></section>:
@@ -143,7 +144,7 @@ export function ResidentPortal({user,view,go}:{user:User;view:string;go:(path:st
   if(!source.data)return <Loading/>;
   const {profile,charges,tickets,pix}=source.data;
   const upcoming=[...charges].reverse().find((charge:RecordData)=>charge.balance>0)||charges[0];
-  return <><PageTitle title={view==='support'?'Meu suporte':'Olá, '+profile.name.split(' ')[0]} description={profile.property_name+' · '+profile.unit_name} actions={<button className="btn primary" onClick={()=>setOpen(true)}><Plus size={18}/> Solicitar manutenção</button>}/>
+  return <><PageTitle help={<TutorialButton topic={view==='support'?'support':'resident'}/>} title={view==='support'?'Meu suporte':'Olá, '+profile.name.split(' ')[0]} description={profile.property_name+' · '+profile.unit_name} actions={<button className="btn primary" onClick={()=>setOpen(true)}><Plus size={18}/> Solicitar manutenção</button>}/>
     {view==='home'&&<><div className="portal-grid">
       <section className="card panel portal-rent"><div className="panel-header"><div><h2>Meu aluguel</h2><p>Última cobrança em aberto</p></div><ClipboardList size={22}/></div>
         {upcoming?<><div className="portal-amount">{brl(upcoming.balance)}</div><div className="ticket-badges"><Badge value={upcoming.status}/><span>Vencimento {dateLabel(upcoming.due_on)}</span></div>

@@ -16,7 +16,7 @@ As chaves UUID, as chaves estrangeiras e as restrições preservam os vínculos.
 
 A cobrança registra valor, taxas e desconto próprios. Confirmar um pagamento bloqueia a cobrança na transação e verifica o saldo antes da inserção. Receber parcialmente preserva o valor em aberto.
 
-Cada sessão registra o valor por hora vigente no início. O percentual fica registrado por zelador e dia de referência. O relatório soma as sessões do dia, desconta uma vez cada lançamento ativo e divide o líquido diário positivo. Saldo negativo aparece como dívida. Sessões que atravessam a meia-noite pertencem ao dia em que começaram. Descontos excluídos são arquivados.
+Cada sessão registra o valor por hora vigente no início. O percentual fica registrado por zelador e dia de referência. O relatório calcula a parte do aluguel sobre o bruto das sessões. Cada desconto ativo reduz apenas o pagamento pessoal, que conserva o sinal negativo quando fica devedor. No acumulado, o sistema aplica o percentual histórico ao bruto de cada faixa por zelador e calcula a dívida a partir do saldo pessoal acumulado de cada zelador. Sessões que atravessam a meia-noite pertencem ao dia em que começaram. Descontos excluídos são arquivados.
 
 A trilha de auditoria registra as principais mutações e preserva identificadores, horário e autor. Backups dos objetos devem acompanhar backups do banco, pois o banco guarda somente metadados de fotos.
 

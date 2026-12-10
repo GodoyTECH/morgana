@@ -1,3 +1,4 @@
+import { TutorialButton } from './tutorial';
 import { useState } from 'react';
 import { api } from './services';
 import { Brand, Form, Success } from './ui';
@@ -7,7 +8,7 @@ export function FirstAccess() {
   return <main className="bootstrap">
     <Brand/>
     <section className="card panel">
-      <h1>Criar administrador</h1>
+      <div className="tutorial-heading"><h1>Criar administrador</h1><TutorialButton topic="firstAccess"/></div>
       {created?<><Success message="Sua conta foi criada."/>
         <p>Remova o código de instalação do Netlify e entre com o e-mail e a senha que você acabou de cadastrar.</p>
         <a className="btn primary" href="/entrar">Ir para o login</a></>:
@@ -30,7 +31,7 @@ export function ManagementRecovery() {
   return <main className="bootstrap">
     <Brand/>
     <section className="card panel">
-      <h1>Recuperar acesso da gestão</h1>
+      <div className="tutorial-heading"><h1>Recuperar acesso da gestão</h1><TutorialButton topic="recovery"/></div>
       {email?<><Success message={'Senha atualizada para '+email+'.'}/><a className="btn primary" href="/entrar">Ir para o login</a></>:
         <><p>Use um código de recuperação recém-gerado no SQL Editor do Neon e escolha uma senha nova.</p>
           <Form fields={[

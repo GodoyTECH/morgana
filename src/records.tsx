@@ -1,9 +1,10 @@
+import { TutorialButton } from './tutorial';
 import { apiUrl } from './app-profile';
 import { useState } from 'react';
 import { ArrowUpRight, Building2, Camera, DoorOpen, KeyRound, Plus, Search, Trash2 } from 'lucide-react';
 import { api, brl, dateLabel, dayKey, initials } from './services';
 import { PhotoPicker } from './photo-picker';
-import { Badge, can, DataTable, Empty, ErrorNotice, Form, Loading, Modal, options, PageTitle, Select, Success, type Field, type RecordData, type User, useData } from './ui';
+import { Badge, can, DataTable, Empty, ErrorNotice, Form, Info, Loading, Modal, options, PageTitle, Select, Success, type Field, type RecordData, type User, useData } from './ui';
 
 export const unitStates=['Disponível','Reservada','Ocupada','Em manutenção','Inativa'];
 const rentalPermission='manage_rentals';
@@ -80,7 +81,7 @@ const descriptions:Record<string,{title:string;singular:string;description:strin
   residents:{title:'Moradores',singular:'Morador',description:'Gerencie cadastros e controle o acesso ao portal do morador.'},
   listings:{title:'Anúncios',singular:'Anúncio',description:'Gerencie as unidades disponíveis que aparecem na vitrine pública.'}
 };
-export function Records({kind,user,go}:{kind:string;user:User;go:(path:string)=>void}) {
+export function Records({kind,user,go}:{kind:'properties'|'units'|'residents'|'listings';user:User;go:(path:string)=>void}) {
   const source=useData<RecordData[]>('/'+kind);
   const propertyList=useData<RecordData[]>('/properties');
   const unitList=useData<RecordData[]>('/units');
@@ -108,7 +109,7 @@ export function Records({kind,user,go}:{kind:string;user:User;go:(path:string)=>
   const actions=(row:RecordData)=><div className="row-actions">{kind==='residents'&&editable&&<button className="icon-btn" aria-label={'Acesso de '+row.name} title="Conta do morador" onClick={()=>setAccount(row)}><KeyRound size={17}/></button>}
     {['properties','listings'].includes(kind)&&<button className="icon-btn" title="Fotografias" aria-label={'Fotografias de '+(row.name||row.title)} onClick={()=>setPhotos(row)}><Camera size={17}/></button>}
     <button className="btn small secondary" onClick={()=>setEdit(row)}>{editable?'Editar':'Consultar'}</button></div>;
-  return <><PageTitle title={meta.title} description={meta.description} actions={<>
+  return <><PageTitle help={<TutorialButton topic={kind}/>} title={meta.title} description={meta.description} actions={<>
      {kind==='residents'&&<button className="btn secondary" onClick={()=>go('/locacoes')}>Locações <ArrowUpRight size={16}/></button>}
      {kind==='listings'&&<a className="btn secondary" href="/vitrine" target="_blank" rel="noreferrer">Abrir vitrine <ArrowUpRight size={16}/></a>}
      {editable&&<button className="btn primary" onClick={()=>setEdit(kind==='units'?{status:'Disponível',rooms:1,fees:0,bathroom:true,kitchen:true,due_day:5}:kind==='listings'?{show_district:true}:{active:true})}><Plus size={18}/> {meta.singular==='Unidade'?'Nova':'Novo'} {meta.singular.toLowerCase()}</button>}
@@ -119,14 +120,14 @@ export function Records({kind,user,go}:{kind:string;user:User;go:(path:string)=>
     </div>
     {!source.data&&!source.error?<Loading/>:kind==='properties'&&filtered.length?<div className="property-grid">{filtered.map(row=><PropertyCard key={row.id} row={row} actions={actions(row)}/>)}</div>:
     <section className="card content-card"><DataTable items={filtered} columns={columns[kind]} actions={actions}/></section>}
-    {edit&&<Modal title={editable?(edit.id?'Editar ':'Cadastrar ')+meta.singular.toLowerCase():meta.singular+' · '+(edit.name||edit.title)} onClose={()=>setEdit(null)}>
+    {edit&&<Modal help={<TutorialButton topic={kind}/>} title={editable?(edit.id?'Editar ':'Cadastrar ')+meta.singular.toLowerCase():meta.singular+' · '+(edit.name||edit.title)} onClose={()=>setEdit(null)}>
       {editable?<Form fields={fields[kind]} initial={edit} onSave={async value=>{
         if(kind==='listings')value.price??=null;
         await api('/'+kind+(edit.id?'/'+edit.id:''),edit.id?'PATCH':'POST',value);source.reload();setEdit(null);setMessage('Cadastro salvo com sucesso.');
       }}/>:<dl className="detail-list">{fields[kind].map(field=><div key={field.key}><dt>{field.label}</dt><dd>{field.type==='checkbox'?edit[field.key]?'Sim':'Não':field.options?.find(option=>option.value===edit[field.key])?.label||edit[field.key]||'—'}</dd></div>)}</dl>}
     </Modal>}
-    {account&&<Modal title={'Acesso ao portal · '+account.name} onClose={()=>setAccount(null)}><p className="muted">Defina uma senha temporária e entregue-a ao morador por um canal seguro. A senha deverá ser alterada no primeiro acesso.</p><Form fields={[{key:'email',label:'E-mail de acesso',type:'email',required:true},temporary]} initial={account} onSave={async value=>{await api('/residents/'+account.id+'/account','POST',value);source.reload();setAccount(null);setMessage('Acesso configurado.');}}/></Modal>}
-    {photos&&<Modal title={photos.name||photos.title} onClose={()=>setPhotos(null)}><MediaGallery kind={kind==='properties'?'property':'listing'} id={photos.id} editable={editable}/></Modal>}
+    {account&&<Modal help={<TutorialButton topic="residents"/>} title={'Acesso ao portal · '+account.name} onClose={()=>setAccount(null)}><p className="muted">Defina uma senha temporária e entregue-a ao morador por um canal seguro. A senha deverá ser alterada no primeiro acesso.</p><Form fields={[{key:'email',label:'E-mail de acesso',type:'email',required:true},temporary]} initial={account} onSave={async value=>{await api('/residents/'+account.id+'/account','POST',value);source.reload();setAccount(null);setMessage('Acesso configurado.');}}/></Modal>}
+    {photos&&<Modal help={<TutorialButton topic="photos"/>} title={photos.name||photos.title} onClose={()=>setPhotos(null)}><MediaGallery kind={kind==='properties'?'property':'listing'} id={photos.id} editable={editable}/></Modal>}
   </>;
 }
 function PropertyCard({row,actions}:{row:RecordData;actions:React.ReactNode}){
@@ -142,10 +143,10 @@ export function Leases({user}:{user:User}) {
   const fields:Field[]=[...(edit?.id?[]:[selectField('resident_id','Morador',byName((residents.data||[]).filter(x=>x.active))),
     selectField('unit_id','Unidade',byName((units.data||[]).filter(x=>['Disponível','Reservada'].includes(x.status)),item=>item.property_name+' · '+item.name)),
     {key:'started_on',label:'Início da locação',type:'date',required:true} as Field]),moneyField('rent','Aluguel (R$)'),due];
-  return <><PageTitle title="Locações" description="Acompanhe contratos vigentes e o histórico de ocupação." actions={editable&&<button className="btn primary" onClick={()=>setEdit({started_on:dayKey(),due_day:5})}><Plus size={17}/> Nova locação</button>}/>
+  return <><PageTitle help={<TutorialButton topic="leases"/>} title="Locações" description="Acompanhe contratos vigentes e o histórico de ocupação." actions={editable&&<button className="btn primary" onClick={()=>setEdit({started_on:dayKey(),due_day:5})}><Plus size={17}/> Nova locação</button>}/>
     <Success message={message}/><ErrorNotice message={source.error}/>{source.data?<section className="card content-card"><DataTable items={source.data} columns={[{label:'Morador',key:'resident_name'},{label:'Unidade',render:x=>x.property_name+' · '+x.unit_name},{label:'Início',render:x=>dateLabel(x.started_on)},{label:'Fim',render:x=>dateLabel(x.ended_on)},{label:'Valor',render:x=>brl(x.rent)},{label:'Situação',render:x=><Badge value={x.ended_on?'Encerrada':'Ativo'}/>}]} actions={editable?row=>!row.ended_on&&<div className="row-actions"><button className="btn small secondary" onClick={()=>setEdit(row)}>Editar</button><button className="btn small secondary" onClick={()=>setEnd(row)}>Encerrar</button></div>:undefined}/></section>:!source.error&&<Loading/>}
-    {edit&&<Modal title={edit.id?'Editar locação':'Nova locação'} onClose={()=>setEdit(null)}><Form fields={fields} initial={edit} onSave={async value=>{await api('/leases'+(edit.id?'/'+edit.id:''),edit.id?'PATCH':'POST',value);setEdit(null);source.reload();units.reload();setMessage('Locação salva.');}}/></Modal>}
-    {end&&<Modal title="Encerrar locação" onClose={()=>setEnd(null)}><p className="muted">O acesso do morador ao portal será revogado. O histórico ficará disponível para a gestão.</p><Form button="Confirmar encerramento" fields={[{key:'ended_on',label:'Data do encerramento',type:'date',required:true}]} initial={{ended_on:dayKey()}} onSave={async value=>{await api('/leases/'+end.id+'/end','POST',value);setEnd(null);source.reload();units.reload();setMessage('Locação encerrada.');}}/></Modal>}
+    {edit&&<Modal help={<TutorialButton topic="leases"/>} title={edit.id?'Editar locação':'Nova locação'} onClose={()=>setEdit(null)}><Form fields={fields} initial={edit} onSave={async value=>{await api('/leases'+(edit.id?'/'+edit.id:''),edit.id?'PATCH':'POST',value);setEdit(null);source.reload();units.reload();setMessage('Locação salva.');}}/></Modal>}
+    {end&&<Modal help={<TutorialButton topic="leases"/>} title="Encerrar locação" onClose={()=>setEnd(null)}><p className="muted">O acesso do morador ao portal será revogado. O histórico ficará disponível para a gestão.</p><Form button="Confirmar encerramento" fields={[{key:'ended_on',label:'Data do encerramento',type:'date',required:true}]} initial={{ended_on:dayKey()}} onSave={async value=>{await api('/leases/'+end.id+'/end','POST',value);setEnd(null);source.reload();units.reload();setMessage('Locação encerrada.');}}/></Modal>}
   </>;
 }
 export function Rentals({user}:{user:User}) {
@@ -154,7 +155,7 @@ export function Rentals({user}:{user:User}) {
   const editable=can(user,rentalPermission);
   const rows=(source.data||[]).filter(x=>(!status||x.status===status)&&(!property||x.property_id===property)&&(!unit||x.unit_id===unit)&&(!month||x.month.startsWith(month))&&x.resident_name.toLowerCase().includes(search.toLowerCase()));
   const fields:Field[]=[selectField('lease_id','Locação',byName(leases.data||[],row=>row.resident_name+' · '+row.unit_name)),{key:'month',label:'Competência',type:'month',required:true},...chargeFields(false)];
-  return <><PageTitle title="Aluguéis" description="Acompanhe vencimentos, saldos e pagamentos confirmados." actions={editable&&<button className="btn primary" onClick={()=>setEdit(true)}><Plus size={17}/> Nova cobrança</button>}/>
+  return <><PageTitle help={<TutorialButton topic="rentals"/>} title="Aluguéis" description="Acompanhe vencimentos, saldos e pagamentos confirmados." actions={editable&&<button className="btn primary" onClick={()=>setEdit(true)}><Plus size={17}/> Nova cobrança</button>}/>
     <div className="simple-metrics"><div className="card"><span>Previsto</span><strong>{brl(rows.reduce((sum,row)=>sum+Number(row.total),0))}</strong></div><div className="card"><span>Recebido</span><strong>{brl(rows.reduce((sum,row)=>sum+Number(row.paid),0))}</strong></div><div className="card"><span>Saldo a receber</span><strong>{brl(rows.reduce((sum,row)=>sum+Number(row.balance),0))}</strong></div></div>
     <Success message={message}/><ErrorNotice message={source.error}/>
     <div className="toolbar"><label className="search"><Search size={18}/><input aria-label="Pesquisar morador" placeholder="Pesquisar morador…" value={search} onChange={event=>setSearch(event.target.value)}/></label>
@@ -164,17 +165,22 @@ export function Rentals({user}:{user:User}) {
       <Select label="Situação" value={status} onChange={setStatus} options={[{value:'',label:'Todas as situações'},...options(['Pendente','Próximo do vencimento','Vence hoje','Vencido','Pago','Parcialmente pago'])]}/>
     </div>
     {source.data?<section className="card content-card"><DataTable items={rows} columns={[{label:'Morador',render:x=><span className="table-stack"><b>{x.resident_name}</b><small>{x.property_name} · {x.unit_name}</small></span>},{label:'Vencimento',render:x=>dateLabel(x.due_on)},{label:'Total',render:x=>brl(x.total)},{label:'Saldo',render:x=>brl(x.balance)},{label:'Situação',render:x=><Badge value={x.status}/>}]} actions={row=><button className="btn small secondary" onClick={()=>setPayment(row)}>{editable&&row.balance>0?'Registrar pagamento':'Detalhes'}</button>}/></section>:!source.error&&<Loading/>}
-    {edit&&<Modal title="Nova cobrança" onClose={()=>setEdit(false)}><Form fields={fields} initial={{month:month||dayKey(),discount:0}} onSave={async value=>{if(!value.due_on)delete value.due_on;await api('/charges','POST',value);setEdit(false);source.reload();setMessage('Cobrança criada.');}}/></Modal>}
+    {edit&&<Modal help={<TutorialButton topic="rentals"/>} title="Nova cobrança" onClose={()=>setEdit(false)}><Form fields={fields} initial={{month:month||dayKey(),discount:0}} onSave={async value=>{if(!value.due_on)delete value.due_on;await api('/charges','POST',value);setEdit(false);source.reload();setMessage('Cobrança criada.');}}/></Modal>}
     {payment&&<PaymentDialog row={payment} editable={editable} onClose={()=>setPayment(null)} saved={message=>{source.reload();setPayment(null);setMessage(message);}}/>}
   </>;
 }
 function PaymentDialog({row,editable,onClose,saved}:{row:RecordData;editable:boolean;onClose:()=>void;saved:(message:string)=>void}) {
   const [correcting,setCorrecting]=useState(false);
   const history=useData<RecordData[]>('/charges/'+row.id+'/payments');
-  return <Modal title={row.resident_name} onClose={onClose}><dl className="detail-list"><div><dt>Valor base</dt><dd>{brl(row.base)}</dd></div><div><dt>Taxas</dt><dd>{brl(row.fees)}</dd></div><div><dt>Descontos</dt><dd>{brl(row.discount)}</dd></div><div><dt>Saldo</dt><dd>{brl(row.balance)}</dd></div></dl>
+  return <Modal help={<TutorialButton topic="payment"/>} title={row.resident_name} onClose={onClose}><dl className="detail-list"><div><dt>Valor base</dt><dd>{brl(row.base)}</dd></div><div><dt>Taxas</dt><dd>{brl(row.fees)}</dd></div><div><dt>Descontos</dt><dd>{brl(row.discount)}</dd></div><div><dt>Saldo</dt><dd>{brl(row.balance)}</dd></div></dl>
     <h3>Pagamentos confirmados</h3><ErrorNotice message={history.error}/>{history.data?.length?<ul className="plain-list">{history.data.map(item=><li key={item.id}>{dateLabel(item.paid_on)} · {brl(item.amount)} · {item.recorded_by}</li>)}</ul>:<p className="muted">Nenhum pagamento registrado.</p>}
     {editable&&<div className="toolbar"><button className="btn secondary" onClick={()=>setCorrecting(!correcting)}>{correcting?'Cancelar alteração':'Editar cobrança'}</button></div>}
     {correcting&&<Form fields={chargeFields(true)} initial={row} button="Salvar cobrança" onSave={async value=>{await api('/charges/'+row.id,'PATCH',value);saved('Cobrança atualizada.');}}/>}
-    {editable&&!correcting&&row.balance>0&&<Form button="Confirmar pagamento" fields={[moneyField('amount','Valor recebido (R$)'),{key:'paid_on',label:'Data do pagamento',type:'date',required:true},textarea('notes','Observações')]} initial={{amount:row.balance,paid_on:dayKey()}} onSave={async value=>{await api('/charges/'+row.id+'/payments','POST',value);saved('Pagamento registrado.');}}/>}
+    {editable&&!correcting&&row.balance>0&&<>
+      <h3>Registrar pagamento integral ou parcial</h3>
+      <Info>Informe o valor recebido. Em um pagamento parcial, o restante fica em aberto.</Info>
+      <Form button="Confirmar pagamento" fields={[{...moneyField('amount','Valor recebido (R$)'),min:.01,max:Number(row.balance)},{key:'paid_on',label:'Data do pagamento',type:'date',required:true},textarea('notes','Observações')]}
+        initial={{amount:row.balance,paid_on:dayKey()}} onSave={async value=>{await api('/charges/'+row.id+'/payments','POST',value);saved('Pagamento registrado.');}}/>
+    </>}
   </Modal>;
 }

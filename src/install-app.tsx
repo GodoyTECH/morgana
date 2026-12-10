@@ -1,3 +1,4 @@
+import { TutorialButton } from './tutorial';
 import { useEffect, useState } from 'react';
 import { Download, Share, Smartphone } from 'lucide-react';
 import { appLabels, appProfile, appRoot, type AppProfile } from './app-profile';
@@ -79,7 +80,7 @@ export function InstallApp() {
     <button className="btn secondary install-pwa" type="button" onClick={show} disabled={busy}>
       <Download size={17}/> {busy?'Abrindo…':'Instalar app'}
     </button>
-    {open&&<Modal title={appProfile?'Instalar Morgana '+appLabels[appProfile]:'Instalar Morgana'} onClose={()=>setOpen(false)}>
+    {open&&<Modal help={<TutorialButton topic="install"/>} title={appProfile?'Instalar Morgana '+appLabels[appProfile]:'Instalar Morgana'} onClose={()=>setOpen(false)}>
       <ErrorNotice message={error}/>
       {confirmed?<Success message="Atalho adicionado à tela inicial."/>:appProfile&&<>
         <p>Adicione o atalho de <strong>{appLabels[appProfile]}</strong> à tela inicial deste aparelho.</p>

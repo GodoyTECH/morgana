@@ -240,3 +240,32 @@ dialog::backdrop { background: #30271c66; backdrop-filter: blur(5px); }
     padding-bottom:calc(68px + env(safe-area-inset-bottom));
   }
 }
+
+.tutorial-trigger{white-space:nowrap;min-height:38px}
+.tutorial-trigger svg{color:var(--gold-dark,#715627)}
+.modal-header-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.tutorial-dialog{width:min(860px,calc(100% - 28px))}
+.tutorial-dialog .modal-body{padding:20px}
+.tutorial-layout{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:18px;align-items:start}
+.tutorial-figure{margin:0;min-width:0;border:1px solid #e7d8bf;border-radius:14px;overflow:hidden;background:#faf7ef}
+.tutorial-figure img{width:100%;aspect-ratio:2;object-fit:contain;display:block;background:#f3eee2}
+.tutorial-figure figcaption{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 10px;font-size:12px;color:#665d50}
+.tutorial-figure a{display:inline-flex;gap:5px;align-items:center;color:#624818;font-weight:650}
+.tutorial-step{min-width:0}
+.tutorial-progress{display:grid;gap:8px;color:#6a5a45;font-size:12px;font-weight:650}
+.tutorial-progress progress{width:100%;height:7px;accent-color:#8e6939}
+.tutorial-step h3{font-size:18px;margin:15px 0 6px}
+.tutorial-step p{margin:0;line-height:1.55;font-size:14px}
+.tutorial-actions{display:flex;justify-content:space-between;gap:8px;margin-top:16px;padding-top:12px;border-top:1px solid #e8decc}
+.tutorial-actions .btn{min-height:42px}
+.tutorial-actions .btn:disabled{cursor:default}
+@media(max-width:630px){
+  .tutorial-layout{grid-template-columns:1fr;gap:12px}
+  .tutorial-dialog .modal-body{padding:14px}
+  .tutorial-dialog .modal-body>header{gap:8px}
+  .tutorial-figure img{max-height:175px}
+  .modal-header-actions{gap:5px}
+  .modal-header-actions .tutorial-trigger{font-size:12px;padding:5px 7px}
+}
+.tutorial-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.negative-balance{color:var(--red,#8c2828)}

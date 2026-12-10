@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from 'react';
 import { AlertCircle, Building2, Check, ChevronDown, CircleHelp, Eye, EyeOff, Inbox, X } from 'lucide-react';
 import { appUrl } from './app-profile';
 import { api } from './services';
@@ -28,8 +28,8 @@ export function useData<T>(path: string | null, refreshMs?:number) {
 export function Brand({compact=false}:{compact?:boolean}) {
   return <a className={'brand '+(compact?'compact':'')} href={appUrl("/")}><span className="brand-mark"><Building2 size={24} strokeWidth={1.65}/></span><span><strong>Morgana</strong><small>K I T N E T S</small></span></a>;
 }
-export function PageTitle({title,description,actions}:{title:string;description?:string;actions?:ReactNode}) {
-  return <div className="page-title"><div><h1>{title}</h1>{description&&<p>{description}</p>}</div>{actions&&<div className="page-actions">{actions}</div>}</div>;
+export function PageTitle({title,description,actions,help}:{title:string;description?:string;actions?:ReactNode;help?:ReactNode}) {
+  return <div className="page-title"><div><h1>{title}</h1>{description&&<p>{description}</p>}</div>{(actions||help)&&<div className="page-actions">{actions}{help}</div>}</div>;
 }
 export function Empty({title='Nenhum registro encontrado',description='Os registros aparecem aqui quando estiverem disponíveis.'}:{title?:string;description?:string}) {
   return <div className="empty"><span><Inbox size={24}/></span><strong>{title}</strong><p>{description}</p></div>;
@@ -47,10 +47,18 @@ export function Badge({value}:{value:string}) {
 export function Select({label,value,onChange,options}:{label:string;value:string;onChange:(value:string)=>void;options:{label:string;value:string}[]}) {
   return <label className="select-wrap"><span className="sr-only">{label}</span><select aria-label={label} value={value} onChange={event=>onChange(event.target.value)}>{options.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select><ChevronDown size={15}/></label>;
 }
-export function Modal({title,children,onClose}:{title:string;children:ReactNode;onClose:()=>void}) {
+export function Modal({title,children,onClose,help,className}:{title:string;children:ReactNode;onClose:()=>void;help?:ReactNode;className?:string}) {
   const dialog=useRef<HTMLDialogElement>(null);
-  useEffect(()=>{dialog.current?.showModal();},[]);
-  return <dialog ref={dialog} onCancel={event=>{event.preventDefault();onClose();}} onClick={event=>{if(event.target===event.currentTarget)onClose();}}><div className="modal-body"><header><h2>{title}</h2><button className="icon-btn" aria-label="Fechar" onClick={onClose}><X size={20}/></button></header>{children}</div></dialog>;
+  const heading=useId();
+  useEffect(()=>{
+    const element=dialog.current;
+    const opener=document.activeElement;
+    element?.showModal();
+    return ()=>{element?.close();if(opener instanceof HTMLElement&&opener.isConnected)opener.focus();};
+  },[]);
+  return <dialog ref={dialog} className={className} aria-labelledby={heading} onCancel={event=>{event.preventDefault();event.stopPropagation();onClose();}} onClick={event=>{if(event.target===event.currentTarget)onClose();}}>
+    <div className="modal-body"><header><h2 id={heading}>{title}</h2><div className="modal-header-actions">{help}<button type="button" className="icon-btn" aria-label="Fechar" onClick={onClose}><X size={20}/></button></div></header>{children}</div>
+  </dialog>;
 }
 export type Field = {key:string;label:string;type?:'text'|'email'|'tel'|'date'|'datetime-local'|'month'|'number'|'textarea'|'checkbox'|'password'|'select';options?:{label:string;value:string}[];required?:boolean;placeholder?:string;min?:number;max?:number;step?:number;wide?:boolean;autoComplete?:string;reveal?:boolean};
 export const options=(list:string[])=>list.map(value=>({value,label:value}));

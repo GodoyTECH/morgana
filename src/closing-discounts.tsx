@@ -1,3 +1,4 @@
+import { TutorialButton } from './tutorial';
 import { useState } from 'react';
 import { api, brl, dateLabel } from './services';
 import { Empty, ErrorNotice, Form, Info, Loading, Modal, type RecordData, useData } from './ui';
@@ -8,7 +9,7 @@ export function ClosingDiscounts({saved}:{saved:(notice:string)=>void}) {
   const closings=source.data||[];
   return <>
     <button className="btn secondary" onClick={()=>setOpen(true)}>Importar descontos do fechamento</button>
-    {open&&<Modal title="Importar descontos do fechamento" onClose={()=>setOpen(false)}>
+    {open&&<Modal help={<TutorialButton topic="closing"/>} title="Importar descontos do fechamento" onClose={()=>setOpen(false)}>
       <ErrorNotice message={source.error}/>
       {!source.data&&!source.error&&<Loading/>}
       {source.data&&(closings.length>0?<Form button="Importar descontos"

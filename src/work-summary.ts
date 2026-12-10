@@ -8,7 +8,8 @@ export function workTotals(days:RecordData[]) {
   const sessions = days.flatMap(day => (day.sessions||[]) as RecordData[]);
   const seconds = total(days,'seconds');
   const maintenanceSeconds = total(sessions.filter(session => session.maintenance_ticket_id),'seconds');
-  const balances=new Map<string,{net:number;percent:number}>();
+  const rentBases=new Map<string,{gross:number;percent:number;worker:string}>();
+  const personalBalances=new Map<string,number>();
   let gross=0,deductions=0,rent=0,personal=0,debt=0;
   for(const day of days){
     const dayGross=cents(day.gross),dayDiscounts=cents(day.deductions);
@@ -20,18 +21,22 @@ export function workTotals(days:RecordData[]) {
       debt+=cents(day.debt);
       continue;
     }
+    const worker=String(day.user_id);
     const percent=Number(day.rent_percent);
-    const key=day.user_id+'|'+percent;
-    const balance=balances.get(key)||{net:0,percent};
-    balance.net+=dayGross-dayDiscounts;
-    balances.set(key,balance);
+    const key=worker+'|'+percent;
+    const base=rentBases.get(key)||{gross:0,percent,worker};
+    base.gross+=dayGross;
+    rentBases.set(key,base);
+    personalBalances.set(worker,(personalBalances.get(worker)||0)+dayGross-dayDiscounts);
   }
-  for(const {net,percent} of balances.values()){
-    const positive=Math.max(net,0);
-    const rentShare=Math.round(positive*percent/100);
+  for(const {gross,percent,worker} of rentBases.values()){
+    const rentShare=Math.round(gross*percent/100);
     rent+=rentShare;
-    personal+=positive-rentShare;
-    debt+=Math.max(-net,0);
+    personalBalances.set(worker,(personalBalances.get(worker)||0)-rentShare);
+  }
+  for(const balance of personalBalances.values()){
+    personal+=balance;
+    debt+=Math.max(-balance,0);
   }
   return {
     seconds,

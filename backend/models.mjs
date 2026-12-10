@@ -112,8 +112,9 @@ export async function workReport(from, to, userId = null) {
     const gross = sessions.reduce((sum,s) => sum + cents(s.gross),0);
     const deductions = item.discounts.reduce((sum,x) => sum + cents(x.amount),0);
     const net = gross - deductions;
-    const rent = net > 0 ? Math.round(net * Number(item.rent_percent) / 100) : 0;
+    const rent = Math.round(gross * Number(item.rent_percent) / 100);
+    const personal = net - rent;
     return {...item,sessions,seconds:sessions.reduce((sum,s) => sum+s.seconds,0),gross:gross/100, deductions:deductions/100,
-      net:net/100, rent:rent/100, personal:Math.max(net-rent,0)/100, debt:Math.max(-net,0)/100};
+      net:net/100, rent:rent/100, personal:personal/100, debt:Math.max(-personal,0)/100};
   });
 }

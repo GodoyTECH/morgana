@@ -178,15 +178,15 @@ test('cronômetro persistente, taxa histórica e descontos sem duplicação',asy
   assert.equal(report.active,null);
   assert.equal(report.days[0].rent_percent,'50.00');
   assert.equal(report.days[0].deductions,525);
-  assert.equal(report.days[0].rent,0);
-  assert.equal(report.days[0].personal,0);
-  assert.equal(report.days[0].debt,300);
+  assert.equal(report.days[0].rent,112.50);
+  assert.equal(report.days[0].personal,-412.50);
+  assert.equal(report.days[0].debt,412.50);
   await owner.patch('/api/discounts/'+discount.id).send({user_id:worker,work_date:today,amount:20,reason:'Ajuste'}).expect(200);
   await owner.delete('/api/discounts/'+discount.id).send({}).expect(200);
   const adjusted=(await admin.get('/api/work?from='+today+'&to='+today)).body.days[0];
   assert.equal(adjusted.deductions,25);
-  assert.equal(adjusted.rent,100);
-  assert.equal(adjusted.personal,100);
+  assert.equal(adjusted.rent,112.50);
+  assert.equal(adjusted.personal,87.50);
   assert.equal((await rows("SELECT count(*)::int AS n FROM activity_logs WHERE entity_id=$1",[discount.id]))[0].n,3);
 });
 test('adaptador Netlify preserva o prefixo REST',async()=>{
@@ -575,7 +575,7 @@ test('zelador corrige as próprias horas, lança adiantamento e a gestão consul
     VALUES($1,$2,$3,$4,30) RETURNING id`,[workerId,editedDate,editedDate+'T13:00-03:00',editedDate+'T14:00-03:00']);
   await worker.patch('/api/work/sessions/'+other.id).send({...correction,start:editedDate+'T11:00'}).expect(409);
 
-  const advance={id:crypto.randomUUID(),work_date:editedDate,amount:40,notes:'Adiantamento de teste',user_id:adminId};
+  const advance={id:crypto.randomUUID(),work_date:editedDate,amount:80,notes:'Adiantamento de teste',user_id:adminId};
   await resident.post('/api/work/advances').send(advance).expect(403);
   await worker.post('/api/work/advances').send(advance).expect(201);
   await worker.post('/api/work/advances').send(advance).expect(201);
@@ -591,7 +591,10 @@ test('zelador corrige as próprias horas, lança adiantamento e a gestão consul
   const day=all.days.find(item=>item.work_date===editedDate);
   assert.equal(day.seconds,14400);
   assert.equal(day.gross,126);
-  assert.equal(day.net,86);
+  assert.equal(day.net,46);
+  assert.equal(day.rent,63);
+  assert.equal(day.personal,-17);
+  assert.equal(day.debt,17);
   assert.equal(day.discounts[0].user_id,workerId);
   const own=(await worker.get('/api/work?period=all&user_id='+adminId).expect(200)).body;
   assert.deepEqual(own.days,all.days);

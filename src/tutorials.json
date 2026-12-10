@@ -1,0 +1,542 @@
+{
+  "login": {
+    "title": "Entrar na plataforma",
+    "access": "Tela de login",
+    "image": "login",
+    "steps": [
+      {
+        "title": "Escolha o acesso do seu perfil",
+        "detail": "Abra a Gestão, o Zelador ou o Portal do Morador. Use o e-mail e a senha da conta cadastrada."
+      },
+      {
+        "title": "Conclua o primeiro acesso",
+        "detail": "Se recebeu uma senha temporária, entre com ela e defina uma senha própria quando o sistema solicitar."
+      },
+      {
+        "title": "Verifique uma falha de acesso",
+        "detail": "Confira o e-mail e o perfil do aplicativo. Se aparecer uma referência de erro, informe-a à Gestão para que ela consulte o registro da Function."
+      }
+    ]
+  },
+  "firstAccess": {
+    "title": "Criar a primeira conta",
+    "access": "Configuração inicial em /configurar-acesso",
+    "image": "first-access",
+    "steps": [
+      {
+        "title": "Prepare o banco e o site",
+        "detail": "Aplique o SQL de instalação no Neon. Configure DATABASE_URL, APP_ORIGIN e o código temporário MORGANA_SETUP_TOKEN no Netlify."
+      },
+      {
+        "title": "Cadastre a Gestão",
+        "detail": "Preencha o código de instalação, o nome, o e-mail e uma senha própria com pelo menos 12 caracteres. Use Criar minha conta."
+      },
+      {
+        "title": "Finalize a configuração",
+        "detail": "Remova o código de instalação das variáveis do Netlify e faça um novo deploy. Entre na Gestão com a conta que acabou de cadastrar."
+      }
+    ]
+  },
+  "recovery": {
+    "title": "Recuperar o acesso da Gestão",
+    "access": "Tela de login → Recuperar acesso da gestão",
+    "image": "recovery",
+    "steps": [
+      {
+        "title": "Gere um código atual",
+        "detail": "Use o procedimento ACESSOS_NEON.sql no SQL Editor do banco conectado ao site. Copie o código de recuperação da conta da Gestão."
+      },
+      {
+        "title": "Defina a nova senha",
+        "detail": "Use o código em até 30 minutos. Digite e confirme uma senha com pelo menos 12 caracteres. Toque em Salvar nova senha."
+      },
+      {
+        "title": "Entre novamente",
+        "detail": "Acesse o site com a nova senha. O código é de uso único, e o sistema revoga as sessões antigas."
+      }
+    ]
+  },
+  "dashboard": {
+    "title": "Visão geral",
+    "access": "Gestão → Visão geral",
+    "image": "dashboard",
+    "steps": [
+      {
+        "title": "Leia os indicadores",
+        "detail": "Use Competência e Imóvel para consultar ocupação, recebimentos e pendências da gestão."
+      },
+      {
+        "title": "Confira o total de horas",
+        "detail": "Em Horas trabalhadas, escolha Todos os meses ou Mês da competência e selecione um profissional. Confira o bruto, os descontos e o líquido."
+      },
+      {
+        "title": "Abra o detalhamento",
+        "detail": "Use Ver horas para abrir as sessões com os filtros escolhidos. Nos Chamados recentes, abra o protocolo para consultar o atendimento."
+      }
+    ]
+  },
+  "properties": {
+    "title": "Cadastrar e consultar imóveis",
+    "access": "Gestão → Imóveis",
+    "image": "properties",
+    "steps": [
+      {
+        "title": "Cadastre um imóvel",
+        "detail": "Escolha Novo imóvel e informe o nome, o endereço e a cidade. Marque Imóvel ativo e salve."
+      },
+      {
+        "title": "Atualize o cadastro",
+        "detail": "Use Pesquisar imóveis para localizar o registro. Abra Editar para atualizar os dados com permissão de imóveis."
+      },
+      {
+        "title": "Adicione fotos e unidades",
+        "detail": "Abra o ícone Fotografias no cartão para enviar imagens. Em Unidades, vincule as kitnets ao imóvel cadastrado."
+      }
+    ]
+  },
+  "units": {
+    "title": "Cadastrar e consultar unidades",
+    "access": "Gestão → Unidades",
+    "image": "units",
+    "steps": [
+      {
+        "title": "Vincule a unidade",
+        "detail": "Selecione Nova unidade e escolha o imóvel. Informe a identificação e as características da kitnet."
+      },
+      {
+        "title": "Defina situação e valores",
+        "detail": "Preencha aluguel, taxas, dia do vencimento e situação. Salve e confira a linha da unidade na lista."
+      },
+      {
+        "title": "Acompanhe a disponibilidade",
+        "detail": "Use o filtro Situação. As locações controlam a ocupação, e a vitrine exibe anúncios publicados de unidades disponíveis em imóveis ativos."
+      }
+    ]
+  },
+  "residents": {
+    "title": "Cadastrar moradores e liberar acesso",
+    "access": "Gestão → Moradores",
+    "image": "residents",
+    "steps": [
+      {
+        "title": "Cadastre o morador",
+        "detail": "Escolha Novo morador e informe nome, telefone e e-mail. Mantenha Cadastro ativo marcado quando o morador estiver habilitado."
+      },
+      {
+        "title": "Vincule uma locação",
+        "detail": "Em Locações, associe o morador à unidade disponível. O acesso ao portal usa o vínculo de uma locação ativa."
+      },
+      {
+        "title": "Configure o acesso",
+        "detail": "Abra o ícone de chave na linha do morador. Defina o e-mail de acesso e uma senha temporária. Entregue a senha por um canal seguro para que o morador a troque no primeiro login."
+      }
+    ]
+  },
+  "leases": {
+    "title": "Criar, editar e encerrar locações",
+    "access": "Gestão → Locações",
+    "image": "leases",
+    "steps": [
+      {
+        "title": "Crie uma locação",
+        "detail": "Use Nova locação, selecione o morador e a unidade. Preencha o início, o valor e o dia de vencimento. Confira e salve."
+      },
+      {
+        "title": "Edite a locação vigente",
+        "detail": "Encontre o contrato e use Editar. Consulte os dados da unidade e do morador na mesma linha."
+      },
+      {
+        "title": "Encerre o vínculo",
+        "detail": "Use Encerrar e informe a data efetiva. A Gestão mantém o histórico e o acesso do morador ao portal é revogado."
+      }
+    ]
+  },
+  "rentals": {
+    "title": "Gerenciar cobranças de aluguel",
+    "access": "Gestão → Aluguéis",
+    "image": "rentals",
+    "steps": [
+      {
+        "title": "Gere uma cobrança",
+        "detail": "Use Nova cobrança, escolha a locação e informe a competência. Os valores padrão vêm da locação e da unidade. Confira os adicionais, descontos e vencimento."
+      },
+      {
+        "title": "Encontre e revise a cobrança",
+        "detail": "Use os filtros de competência, imóvel, unidade e situação. No detalhe da cobrança, use Editar cobrança para corrigir os campos permitidos."
+      },
+      {
+        "title": "Confira um recebimento",
+        "detail": "No registro do morador, abra Registrar pagamento ou Detalhes. Confira o saldo e a lista de pagamentos confirmados."
+      }
+    ]
+  },
+  "payment": {
+    "title": "Confirmar recebimentos",
+    "access": "Gestão → Aluguéis → Registrar pagamento",
+    "image": "payment",
+    "steps": [
+      {
+        "title": "Abra a cobrança certa",
+        "detail": "Confirme o nome do morador e o saldo em aberto no detalhe da cobrança."
+      },
+      {
+        "title": "Informe o valor confirmado",
+        "detail": "Informe o valor recebido, a data do pagamento e uma observação quando necessário. Use Confirmar pagamento."
+      },
+      {
+        "title": "Confira o novo saldo",
+        "detail": "Um valor abaixo do saldo gera pagamento parcial. Ao receber o saldo integral, a situação passa a Pago. O histórico mostra data, valor e responsável por cada confirmação."
+      }
+    ]
+  },
+  "listings": {
+    "title": "Publicar anúncios",
+    "access": "Gestão → Anúncios",
+    "image": "listings",
+    "steps": [
+      {
+        "title": "Cadastre um anúncio",
+        "detail": "Use Novo anúncio e selecione a unidade. Informe título e descrição. Preencha o preço anunciado quando for diferente do aluguel cadastrado."
+      },
+      {
+        "title": "Prepare a publicação",
+        "detail": "Use o ícone Fotografias para enviar e ordenar imagens. Defina se o bairro deve aparecer e marque Publicar na vitrine."
+      },
+      {
+        "title": "Confira a vitrine",
+        "detail": "Abra a vitrine e localize o anúncio. Para aparecer, ele precisa estar publicado e a unidade precisa estar disponível em um imóvel ativo."
+      }
+    ]
+  },
+  "photos": {
+    "title": "Enviar e organizar fotografias",
+    "access": "Fotografias de imóveis, anúncios e chamados",
+    "image": "photos",
+    "steps": [
+      {
+        "title": "Escolha as imagens",
+        "detail": "Toque em Adicionar fotos. Selecione arquivos JPEG, PNG ou WebP com até 4 MB por imagem."
+      },
+      {
+        "title": "Confira e envie",
+        "detail": "Confira as miniaturas, remova as que não deseja e toque em Enviar. Aguarde a confirmação antes de fechar."
+      },
+      {
+        "title": "Organize ou identifique a etapa",
+        "detail": "Em imóveis e anúncios, use Ordem para posicionar cada imagem. Em chamados, indique Solicitação, Antes ou Depois, conforme o seu perfil."
+      }
+    ]
+  },
+  "maintenance": {
+    "title": "Acompanhar chamados de manutenção",
+    "access": "Gestão ou Zelador → Manutenção",
+    "image": "maintenance",
+    "steps": [
+      {
+        "title": "Encontre o chamado",
+        "detail": "Use Situação e alterne entre Lista e Quadro. Abra Detalhes para ver local, prioridade, responsável e histórico."
+      },
+      {
+        "title": "Abra uma solicitação",
+        "detail": "Use Novo chamado, selecione o morador e a unidade, descreva o problema e confira o protocolo gerado."
+      },
+      {
+        "title": "Atenda e conclua",
+        "detail": "Em Detalhes, use Iniciar atendimento, anexe evidências e selecione Finalizar serviço. O Controle de horas recebe as sessões vinculadas ao atendimento."
+      }
+    ]
+  },
+  "service": {
+    "title": "Registrar e concluir um atendimento",
+    "access": "Manutenção → Detalhes do chamado",
+    "image": "service",
+    "steps": [
+      {
+        "title": "Inicie o atendimento",
+        "detail": "Use Iniciar atendimento para registrar o início. Se já há uma sessão do cronômetro aberta, esse tempo continua sendo contabilizado uma única vez."
+      },
+      {
+        "title": "Registre a situação e as evidências",
+        "detail": "Use Alterar situação quando o serviço precisar aguardar. Em Fotografias, escolha Antes ou Depois e envie as evidências correspondentes."
+      },
+      {
+        "title": "Confirme a conclusão",
+        "detail": "Use Finalizar serviço. Preencha Serviço executado e Resultado, registre materiais e observações se necessário e use Confirmar conclusão."
+      },
+      {
+        "title": "Corrija horas ou tarifa",
+        "detail": "Para um chamado concluído sem sessão, use Lançar horas do serviço. Quem pode alterar configurações também pode editar o valor por hora já registrado no chamado."
+      }
+    ]
+  },
+  "hours": {
+    "title": "Controlar e corrigir horas trabalhadas",
+    "access": "Controle de horas da Gestão ou do Zelador",
+    "image": "hours",
+    "steps": [
+      {
+        "title": "Use o cronômetro",
+        "detail": "Toque em Iniciar trabalho no começo da atividade e Finalizar trabalho no fim. Atendimentos e cronômetro entram no mesmo total."
+      },
+      {
+        "title": "Veja todos os dias",
+        "detail": "Use Todos os meses e Todos os dias para o acumulado. Abra Índice por dia ou use o filtro de dia para conferir um lançamento específico."
+      },
+      {
+        "title": "Edite uma sessão concluída",
+        "detail": "Na sessão, use Editar sessão. Corrija o início, o fim e o valor por hora. O Zelador edita as próprias horas, e a Gestão também pode corrigir registros da equipe."
+      },
+      {
+        "title": "Registre um adiantamento",
+        "detail": "Use Novo desconto e informe a data e o valor. O adiantamento entra uma vez no total de descontos da remuneração."
+      },
+      {
+        "title": "Entenda o pagamento pessoal",
+        "detail": "O percentual de aluguel incide sobre o valor bruto. Os descontos saem da parte pessoal. Se eles ultrapassarem essa parte, o pagamento pessoal mostra um valor negativo."
+      }
+    ]
+  },
+  "calendar": {
+    "title": "Consultar o calendário de trabalho",
+    "access": "Gestão ou Zelador → Calendário",
+    "image": "calendar",
+    "steps": [
+      {
+        "title": "Escolha mês e ano",
+        "detail": "Use as setas para navegar e o seletor de mês para ir direto a um período."
+      },
+      {
+        "title": "Abra um dia",
+        "detail": "As marcas do calendário sinalizam trabalho, desconto e manutenção concluída. Selecione um dia para ver os totais e as atividades."
+      },
+      {
+        "title": "Confira o histórico completo",
+        "detail": "Para somar vários meses, use Todos os meses em Controle de horas ou em Relatórios."
+      }
+    ]
+  },
+  "discounts": {
+    "title": "Registrar descontos e adiantamentos",
+    "access": "Gestão → Descontos",
+    "image": "discounts",
+    "steps": [
+      {
+        "title": "Lance o desconto",
+        "detail": "Use Novo desconto. Escolha o zelador, a data, o valor e o motivo. Para um valor recebido antecipadamente, use Adiantamento como motivo."
+      },
+      {
+        "title": "Importe um fechamento anterior",
+        "detail": "Use Importar descontos do fechamento e selecione o fechamento disponível. O sistema usa a data final como referência e verifica lançamentos que podem coincidir."
+      },
+      {
+        "title": "Confira o total",
+        "detail": "Selecione o zelador e Todos os meses e Todos os dias para ver o acumulado. O desconto reduz a parte pessoal e pode deixá-la negativa. Use Editar para corrigir o registro. A exclusão retira o valor do cálculo e mantém a auditoria."
+      }
+    ]
+  },
+  "closing": {
+    "title": "Importar descontos de um fechamento",
+    "access": "Gestão → Descontos → Importar descontos do fechamento",
+    "image": "closing",
+    "steps": [
+      {
+        "title": "Selecione o fechamento",
+        "detail": "Escolha o registro que identifica o zelador, as datas e o total do período. Os fechamentos disponíveis vêm do histórico do banco."
+      },
+      {
+        "title": "Confira e importe",
+        "detail": "Use Importar descontos. Os valores entram na data final do fechamento. Se houver aviso de desconto coincidente, confira o lançamento existente antes de repetir."
+      },
+      {
+        "title": "Verifique o total",
+        "detail": "Abra Todos os meses e Todos os dias e selecione o zelador. Compare o total de Descontos com a soma das linhas do fechamento."
+      }
+    ]
+  },
+  "reports": {
+    "title": "Consultar e exportar relatórios",
+    "access": "Gestão → Relatórios",
+    "image": "reports",
+    "steps": [
+      {
+        "title": "Escolha o tipo de relatório",
+        "detail": "Selecione Horas trabalhadas, Financeiro ou Manutenção."
+      },
+      {
+        "title": "Ajuste o período",
+        "detail": "Use Todos os meses para o histórico completo ou selecione um intervalo. Em Horas trabalhadas, filtre por profissional e confira bruto, aluguel e pagamento pessoal, inclusive quando estiver negativo."
+      },
+      {
+        "title": "Compartilhe os dados",
+        "detail": "Use Exportar CSV para abrir em uma planilha. Use Copiar para WhatsApp para copiar o texto e revisá-lo antes de enviar."
+      }
+    ]
+  },
+  "history": {
+    "title": "Auditar lançamentos do zelador",
+    "access": "Gestão → Zelador",
+    "image": "history",
+    "steps": [
+      {
+        "title": "Filtre a equipe",
+        "detail": "Em Todos os zeladores, escolha um profissional para consultar os registros dele."
+      },
+      {
+        "title": "Confira autor e alterações",
+        "detail": "Cada lançamento mostra a hora do registro, o responsável e os detalhes. Na edição de sessão, compare o início, o fim e a tarifa de Antes e Depois."
+      },
+      {
+        "title": "Abra a sessão original",
+        "detail": "Use Ver sessões para ir ao Controle de horas e localizar o lançamento que você precisa consultar ou corrigir."
+      }
+    ]
+  },
+  "settings": {
+    "title": "Configurar remuneração, contatos e acessos",
+    "access": "Gestão → Configurações",
+    "image": "settings",
+    "steps": [
+      {
+        "title": "Defina a remuneração",
+        "detail": "Informe o valor padrão por hora e o percentual do bruto destinado ao aluguel. Salve em Salvar configurações. A nova tarifa vale para as próximas sessões, e os descontos saem da parte pessoal."
+      },
+      {
+        "title": "Configure os pontos de contato",
+        "detail": "Cadastre o WhatsApp do zelador e os contatos da vitrine. Em Dados PIX, informe a chave, o favorecido, o banco e as instruções para o morador."
+      },
+      {
+        "title": "Gerencie a equipe",
+        "detail": "A Gestão cria a conta de Zelador em Nova conta. Use Gerenciar para redefinir uma senha temporária ou atualizar as permissões de uma conta da Proprietária."
+      },
+      {
+        "title": "Altere sua senha",
+        "detail": "Na seção Minha senha, preencha a senha atual e a nova senha. Use Alterar senha."
+      }
+    ]
+  },
+  "resident": {
+    "title": "Consultar aluguel e PIX",
+    "access": "Portal do Morador → Minha unidade",
+    "image": "resident",
+    "steps": [
+      {
+        "title": "Confira o aluguel",
+        "detail": "Em Meu aluguel, consulte saldo, vencimento e situação. Veja as cobranças da locação em Histórico de aluguéis."
+      },
+      {
+        "title": "Copie os dados PIX",
+        "detail": "Confira favorecido e dados fornecidos pela Gestão. Use Copiar chave e revise os dados no seu banco antes de pagar."
+      },
+      {
+        "title": "Acompanhe o pagamento",
+        "detail": "Após a Gestão registrar o recebimento, confira a situação atualizada no histórico. Use Meu suporte para acompanhar chamados."
+      }
+    ]
+  },
+  "support": {
+    "title": "Solicitar manutenção pelo portal",
+    "access": "Portal do Morador → Meu suporte",
+    "image": "support",
+    "steps": [
+      {
+        "title": "Descreva a solicitação",
+        "detail": "Use Solicitar manutenção. Selecione categoria e prioridade e descreva o local e o problema. A unidade vem da sua locação ativa."
+      },
+      {
+        "title": "Adicione uma imagem, se necessário",
+        "detail": "Use Adicionar foto, confira a imagem e toque em Registrar chamado. Guarde o protocolo exibido."
+      },
+      {
+        "title": "Acompanhe a resposta",
+        "detail": "Abra Detalhes para ver situação, histórico, fotos e resultado. Se a tela oferecer WhatsApp, confira a mensagem antes de enviá-la."
+      }
+    ]
+  },
+  "catalog": {
+    "title": "Buscar uma kitnet",
+    "access": "Vitrine pública",
+    "image": "catalog",
+    "steps": [
+      {
+        "title": "Filtre as unidades",
+        "detail": "Use Explorar kitnets. Pesquise por bairro ou característica e filtre por cidade e faixa de preço."
+      },
+      {
+        "title": "Abra o anúncio",
+        "detail": "Toque em Ver detalhes para consultar preço, características e fotos disponíveis."
+      },
+      {
+        "title": "Consulte a administração",
+        "detail": "Quando houver contato cadastrado, use WhatsApp ou e-mail no detalhe do anúncio para perguntar sobre disponibilidade."
+      }
+    ]
+  },
+  "install": {
+    "title": "Instalar a Morgana no celular",
+    "access": "Cabeçalho do painel → Instalar app",
+    "image": "install",
+    "steps": [
+      {
+        "title": "Abra o app do seu perfil",
+        "detail": "Entre na Gestão, no Zelador ou no Portal do Morador. Toque em Instalar app para abrir as opções do perfil correto."
+      },
+      {
+        "title": "Adicione o atalho",
+        "detail": "No Chrome do Android, confirme Instalar agora ou use o menu do navegador. No Safari do iPhone, abra Compartilhar e escolha Adicionar à Tela de Início."
+      },
+      {
+        "title": "Use o atalho no dia a dia",
+        "detail": "Abra o ícone instalado e faça login se for solicitado. Cada perfil tem um atalho e uma sessão própria."
+      }
+    ]
+  },
+  "account": {
+    "title": "Gerenciar a própria conta",
+    "access": "Cabeçalho do painel → Minha conta",
+    "image": "account",
+    "steps": [
+      {
+        "title": "Abra o seu perfil",
+        "detail": "Toque no ícone da sua conta e confira o nome, o e-mail e o perfil exibido."
+      },
+      {
+        "title": "Altere a senha",
+        "detail": "Preencha a senha atual e a nova senha. Use Alterar senha para confirmar."
+      },
+      {
+        "title": "Saia da conta no fim do uso",
+        "detail": "Toque em Sair da conta quando terminar, especialmente em aparelhos compartilhados."
+      }
+    ]
+  },
+  "alerts": {
+    "title": "Consultar notificações da Gestão",
+    "access": "Cabeçalho da Gestão → Notificações",
+    "image": "alerts",
+    "steps": [
+      {
+        "title": "Veja as atualizações",
+        "detail": "Toque no sino para consultar cobranças próximas ou atrasadas, chamados, descontos e unidades disponíveis."
+      },
+      {
+        "title": "Abra o item relacionado",
+        "detail": "Toque em um item para abrir a respectiva área. Use os filtros dessa tela para detalhar a consulta."
+      }
+    ]
+  },
+  "privacy": {
+    "title": "Consultar privacidade e contato",
+    "access": "Login ou vitrine → Política de privacidade",
+    "image": "privacy",
+    "steps": [
+      {
+        "title": "Consulte como os dados são usados",
+        "detail": "Abra a página de privacidade para ver as informações sobre cadastro, locação, pagamentos e manutenção."
+      },
+      {
+        "title": "Fale com a administração",
+        "detail": "Use o e-mail mostrado na página, quando cadastrado, ou o contato fornecido na locação para assuntos sobre seus dados."
+      }
+    ]
+  }
+}

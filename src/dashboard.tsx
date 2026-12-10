@@ -1,3 +1,4 @@
+import { TutorialButton } from './tutorial';
 import { useState } from 'react';
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Building2, CalendarDays, CircleAlert, Clock3, DoorOpen, FileText, LayoutGrid, Wallet, Wrench } from 'lucide-react';
 import { Badge, DataTable, Empty, ErrorNotice, Loading, PageTitle, Select, type RecordData, useData } from './ui';
@@ -63,7 +64,7 @@ export function Dashboard({go,demo=false}:{go?:(path:string)=>void;demo?:boolean
     {title:'Chamados ativos',value:open.length,icon:Wrench,detail:open.filter((x:RecordData)=>x.status==='Em andamento').length+' em atendimento',tone:'blue',path:'/manutencao'},
   ];
   return <>
-    <PageTitle title="Visão geral" description="Acompanhe seus imóveis, aluguéis e atendimentos em um só lugar." actions={<>
+    <PageTitle help={<TutorialButton topic="dashboard"/>} title="Visão geral" description="Acompanhe seus imóveis, aluguéis e atendimentos em um só lugar." actions={<>
       <div className="filter-icon"><CalendarDays size={17}/><Select label="Competência" value={period} onChange={setPeriod} options={periods.map(value=>({value,label:periodLabel(value)}))}/></div>
       <div className="filter-icon property-filter"><Building2 size={17}/><Select label="Imóvel" value={property} onChange={setProperty} options={[{value:'',label:'Todos os imóveis'},...data.properties.map((row:RecordData)=>({label:row.name,value:row.id}))]}/></div>
     </>}/>
@@ -91,6 +92,8 @@ export function Dashboard({go,demo=false}:{go?:(path:string)=>void;demo?:boolean
         <div><dt>Valor bruto</dt><dd>{brl(totals.gross)}</dd></div>
         <div><dt>Descontos</dt><dd>{brl(totals.deductions)}</dd></div>
         <div><dt>Valor líquido</dt><dd>{brl(totals.net)}</dd></div>
+        <div><dt>Aluguel do zelador</dt><dd>{brl(totals.rent)}</dd></div>
+        <div><dt>Pagamento pessoal</dt><dd className={totals.personal<0?'negative-balance':undefined}>{brl(totals.personal)}</dd></div>
       </dl>}
     </section>
     <div className="overview-grid">

@@ -1,3 +1,4 @@
+import { TutorialButton } from './tutorial';
 import { appLabels, appLocation, appProfile, appUrl } from './app-profile';
 import { InstallApp } from './install-app';
 import React, { useEffect, useState } from 'react';
@@ -49,7 +50,7 @@ function Login({demo,onLogin,go}:{demo:boolean;onLogin:()=>void;go:(path:string)
       <Form fields={[{key:'email',type:'email',label:'E-mail',autoComplete:'username',required:true,wide:true},{key:'password',type:'password',label:'Senha',autoComplete:'current-password',reveal:true,required:true,wide:true}]} button="Entrar" onSave={login}/>
       {demo&&<div className="demo-login"><p>Ambiente demonstrativo</p><div>{demoAccounts.map(([account,label])=><button key={account} className="btn secondary" disabled={busy} onClick={()=>demoLogin(account)}>{label} <ArrowRight size={14}/></button>)}</div><ErrorNotice message={error}/></div>}
       {!demo&&<div className="demo-login"><a className="btn secondary" href="/demo">Entrar na demonstração <ArrowRight size={16}/></a></div>}
-      <div className="toolbar"><a className="login-privacy" href="/privacidade">Política de privacidade</a>{!demo&&<a className="login-privacy" href="/recuperar-gestao">Recuperar acesso da gestão</a>}</div>
+      <div className="toolbar"><TutorialButton topic="login"/><a className="login-privacy" href="/privacidade">Política de privacidade</a>{!demo&&<a className="login-privacy" href="/recuperar-gestao">Recuperar acesso da gestão</a>}</div>
     </div></section>
   </main>;
 }
@@ -61,7 +62,7 @@ function Alerts({go,onClose}:{go:(path:string)=>void;onClose:()=>void}) {
     ...data.work.flatMap((x:RecordData)=>x.discounts).slice(0,3).map((x:RecordData)=>({title:'Desconto · '+x.reason,detail:dateLabel(x.work_date),path:'/descontos'})),
     ...data.units.filter((x:RecordData)=>x.status==='Disponível').slice(0,3).map((x:RecordData)=>({title:x.name+' disponível',detail:x.property_name,path:'/unidades'}))
   ]:[];
-  return <Modal title="Notificações" onClose={onClose}><ErrorNotice message={error}/>{!data&&!error?<Loading/>:list.length?<div className="alert-list">{list.map((item,index)=><button key={index} onClick={()=>{onClose();go(item.path);}}><span className="round-icon gold"><Bell size={16}/></span><span><b>{item.title}</b><small>{item.detail}</small></span><ChevronRight size={16}/></button>)}</div>:<Empty title="Nenhuma notificação"/>}</Modal>;
+  return <Modal help={<TutorialButton topic="alerts"/>} title="Notificações" onClose={onClose}><ErrorNotice message={error}/>{!data&&!error?<Loading/>:list.length?<div className="alert-list">{list.map((item,index)=><button key={index} onClick={()=>{onClose();go(item.path);}}><span className="round-icon gold"><Bell size={16}/></span><span><b>{item.title}</b><small>{item.detail}</small></span><ChevronRight size={16}/></button>)}</div>:<Empty title="Nenhuma notificação"/>}</Modal>;
 }
 function App(){
   const session=useData<Session>('/session');
@@ -82,7 +83,7 @@ function App(){
   if(path==='/privacidade')return <Privacy/>;
   if(!session.data)return <div className="bootstrap"><Brand/>{session.error?<ErrorNotice message={session.error}/>:<Loading/>}</div>;
   if(!user)return <Login demo={session.data.demo} onLogin={session.reload} go={go}/>;
-  if(user.must_change_password)return <main className="bootstrap"><Brand/><section className="card panel"><h1>Troque sua senha temporária</h1><p>Defina uma senha para acessar a plataforma.</p><ChangePassword onDone={session.reload}/><button className="text-button" onClick={async()=>{await api('/logout','POST');session.reload();}}>Sair</button></section></main>;
+  if(user.must_change_password)return <main className="bootstrap"><Brand/><section className="card panel"><div className="tutorial-heading"><h1>Troque sua senha temporária</h1><TutorialButton topic="login"/></div><p>Defina uma senha para acessar a plataforma.</p><ChangePassword onDone={session.reload}/><button className="text-button" onClick={async()=>{await api('/logout','POST');session.reload();}}>Sair</button></section></main>;
   const resident=user.role==='resident';
   const caretaker=user.role==='caretaker';
   const nav=resident?residentNav:caretaker?caretakerNav:adminNav;
@@ -128,7 +129,7 @@ function App(){
     </header><main className="content">{content}</main></div>
     <nav className="mobile-nav" aria-label="Navegação rápida">{quick.map(([p,l,Icon])=><button key={p} className={current===p?'active':''} onClick={()=>go(p)}><Icon size={19}/><small>{l==='Controle de horas'?'Horas':l}</small></button>)}<button onClick={()=>setMenu(true)}><Menu size={19}/><small>Mais</small></button></nav>
     {alerts&&<Alerts go={go} onClose={()=>setAlerts(false)}/>}
-    {account&&<Modal title="Minha conta" onClose={()=>setAccount(false)}><p><strong>{user.name}</strong><br/><span className="muted">{user.email} · {roleLabel[user.role]}</span></p><ChangePassword onDone={()=>setAccount(false)}/><ErrorNotice message={error}/><button className="btn secondary" onClick={logout}><LogOut size={17}/> Sair da conta</button></Modal>}
+    {account&&<Modal help={<TutorialButton topic="account"/>} title="Minha conta" onClose={()=>setAccount(false)}><p><strong>{user.name}</strong><br/><span className="muted">{user.email} · {roleLabel[user.role]}</span></p><ChangePassword onDone={()=>setAccount(false)}/><ErrorNotice message={error}/><button className="btn secondary" onClick={logout}><LogOut size={17}/> Sair da conta</button></Modal>}
   </div>;
 }
 function PublicDemo() {

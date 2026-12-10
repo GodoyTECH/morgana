@@ -13,7 +13,10 @@
     "test": "node --test",
     "migrate": "node --env-file-if-exists=.env backend/migrate.mjs",
     "create-user": "node --env-file-if-exists=.env backend/create-user.mjs",
-    "test:browser": "node scripts/check-browser.mjs"
+    "test:browser": "node scripts/check-browser.mjs",
+    "test:tutorials": "npm run build && node scripts/check-tutorials.mjs",
+    "docs:update": "node scripts/update-tutorial-readme.mjs",
+    "docs:check": "node scripts/update-tutorial-readme.mjs --check"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.0",
