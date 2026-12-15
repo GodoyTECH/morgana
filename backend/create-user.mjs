@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 try {
   const [role, email, name, reset] = process.argv.slice(2);
-  const input = z.object({role:z.enum(['admin','owner']),email:z.email(),name:z.string().trim().min(2)}).parse({role,email,name});
+  const input = z.object({role:z.enum(['admin','owner','caretaker','cleaner']),email:z.email(),name:z.string().trim().min(2)}).parse({role,email,name});
   if (process.stdin.isTTY) throw new Error('Forneça a senha por stdin, conforme o README.');
   const chunks = [];
   for await (const chunk of process.stdin) chunks.push(chunk);

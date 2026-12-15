@@ -11,15 +11,19 @@ export async function seed() {
   await transaction(async db=>{
     await rows('SELECT pg_advisory_xact_lock(47512312)',[],db);
     if((await rows('SELECT id FROM users LIMIT 1',[],db)).length) {
-      const [existing]=await rows("SELECT id FROM users WHERE email='zelador@morgana.example'",[],db);
-      if(!existing) await saveRecord(db,'users',{name:'Zelador Demo',email:'zelador@morgana.example',
-        password_hash:await hashPassword(demoPassword),role:'caretaker'});
+      for(const [email,role,name] of [
+        ['zelador','caretaker','Zelador Demo'],['limpeza','cleaner','Limpeza Demo']
+      ]){
+        const [existing]=await rows("SELECT id FROM users WHERE email=$1",[email+'@morgana.example'],db);
+        if(!existing) await saveRecord(db,'users',{name,email:email+'@morgana.example',password_hash:await hashPassword(demoPassword),role});
+      }
       return;
     }
     const password_hash=await hashPassword(demoPassword);
     const make=(table,data)=>saveRecord(db,table,data,null);
     const admin=await make('users',{name:'Mariana Costa',email:'gestao@morgana.example',password_hash,role:'admin'});
     await make('users',{name:'Zelador Demo',email:'zelador@morgana.example',password_hash,role:'caretaker'});
+    await make('users',{name:'Limpeza Demo',email:'limpeza@morgana.example',password_hash,role:'cleaner'});
     await make('users',{name:'Helena Ribeiro',email:'proprietaria@morgana.example',password_hash,role:'owner'});
     const tenant=await make('users',{name:'Beatriz Almeida',email:'moradora@morgana.example',password_hash,role:'resident'});
     const other=await make('users',{name:'Rafael Santos',email:'rafael@morgana.example',password_hash,role:'resident'});

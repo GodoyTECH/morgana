@@ -20,6 +20,10 @@
   to = "/app/zelador/index.html"
   status = 200
 [[redirects]]
+  from = "/app/limpeza/*"
+  to = "/app/limpeza/index.html"
+  status = 200
+[[redirects]]
   from = "/app/morador/*"
   to = "/app/morador/index.html"
   status = 200

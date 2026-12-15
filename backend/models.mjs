@@ -95,15 +95,26 @@ export async function serviceHoursAvailable(db) {
   const [schema] = await rows("SELECT to_regclass('work_session_hours') IS NOT NULL AS available", [], db);
   return schema.available;
 }
+export const rentLimitCents=110000;
+export async function workRentAvailable(db) {
+  const [schema]=await rows("SELECT to_regclass('work_rent_settlements') IS NOT NULL AS available",[],db);
+  return schema.available;
+}
+
 export async function workReport(from, to, userId = null) {
-  const args = [from??'-infinity',to??'infinity',userId];
-  const sessionSource = await serviceHoursAvailable() ? 'work_session_hours' : 'work_sessions';
-  const days = await rows(`SELECT d.work_date::text,d.user_id,d.rent_percent,u.name,
+  const args = [from?from.slice(0,7)+'-01':'-infinity',to??'infinity',userId];
+  const [hasServiceHours,hasRentSettlements]=await Promise.all([serviceHoursAvailable(),workRentAvailable()]);
+  const sessionSource=hasServiceHours?'work_session_hours':'work_sessions';
+  const days=await rows(`SELECT d.work_date::text,d.user_id,d.rent_percent,u.name,u.role,
+    ${hasRentSettlements?'rs.settled_at':'NULL::timestamptz AS settled_at'},
     COALESCE((SELECT jsonb_agg(to_jsonb(s) ORDER BY s.started_at) FROM ${sessionSource} s WHERE s.user_id=d.user_id AND s.work_date=d.work_date),'[]') AS sessions,
     COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.created_at) FROM work_discounts x WHERE x.user_id=d.user_id AND x.work_date=d.work_date AND x.deleted_at IS NULL),'[]') AS discounts
-    FROM work_days d JOIN users u ON u.id=d.user_id WHERE d.work_date BETWEEN $1 AND $2
-    AND ($3::uuid IS NULL OR d.user_id=$3) ORDER BY d.work_date DESC,u.name`,args);
-  return days.map(item => {
+    FROM work_days d JOIN users u ON u.id=d.user_id
+    ${hasRentSettlements?"LEFT JOIN work_rent_settlements rs ON rs.user_id=d.user_id AND rs.month=date_trunc('month',d.work_date)::date":''}
+    WHERE d.work_date BETWEEN $1 AND $2 AND ($3::uuid IS NULL OR d.user_id=$3)
+    ORDER BY d.work_date,u.name`,args);
+  const months=new Map();
+  const result=days.map(item => {
     const sessions = item.sessions.map(session => {
       const elapsed = session.ended_at ? Math.max(0,Math.floor((Date.parse(session.ended_at) - Date.parse(session.started_at))/1000)) : 0;
       const seconds = Number(session.counted_seconds ?? elapsed);
@@ -112,9 +123,25 @@ export async function workReport(from, to, userId = null) {
     const gross = sessions.reduce((sum,s) => sum + cents(s.gross),0);
     const deductions = item.discounts.reduce((sum,x) => sum + cents(x.amount),0);
     const net = gross - deductions;
-    const rent = Math.round(gross * Number(item.rent_percent) / 100);
+    const percent=item.role==='cleaner'?0:cents(item.rent_percent);
+    const key=item.user_id+'|'+item.work_date.slice(0,7);
+    const month=months.get(key)||{rent:0,bases:new Map()};
+    const cutoff=item.settled_at?.getTime()??Infinity;
+    const eligible=item.role==='caretaker'&&item.settled_at
+      ?sessions.filter(session=>session.ended_at&&Date.parse(session.ended_at)<=cutoff&&
+        Date.parse(session.recorded_at??session.ended_at)<=cutoff).reduce((sum,session)=>sum+cents(session.gross),0)
+      :gross;
+    const previousBase=month.bases.get(percent)||0;
+    const nextBase=previousBase+eligible;
+    month.bases.set(percent,nextBase);
+    const share=Math.round(nextBase*percent/10000)-Math.round(previousBase*percent/10000);
+    const rent=item.role==='caretaker'?Math.min(share,rentLimitCents-month.rent):share;
+    month.rent+=rent;
+    months.set(key,month);
     const personal = net - rent;
     return {...item,sessions,seconds:sessions.reduce((sum,s) => sum+s.seconds,0),gross:gross/100, deductions:deductions/100,
       net:net/100, rent:rent/100, personal:personal/100, debt:Math.max(-personal,0)/100};
   });
+  return result.filter(day=>!from||day.work_date>=from)
+    .sort((left,right)=>right.work_date.localeCompare(left.work_date)||left.name.localeCompare(right.name));
 }

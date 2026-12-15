@@ -7,14 +7,20 @@ const start='<!-- TUTORIAIS:INICIO -->';
 const end='<!-- TUTORIAIS:FIM -->';
 if(!readme.includes(start)||!readme.includes(end))throw new Error('Marcadores dos tutoriais ausentes no README.');
 
-const lines=[start,'','O botão **Como usar** abre o tutorial da tela ou do formulário. As imagens abaixo foram capturadas em uma demonstração com dados fictícios.',''];
+const lines=[start,'','No primeiro acesso, o aviso **Ver tutoriais** abre a central do seu perfil. Depois, use **Tutoriais** no menu ou **Como usar** na própria tela ou formulário. As imagens são capturas das respectivas seções da demonstração com dados fictícios.',''];
 for(const guide of Object.values(guides))lines.push('- ['+guide.title+'](#tutorial-'+guide.image+')');
 for(const guide of Object.values(guides)){
   const image='public/tutorials/'+guide.image+'.webp';
   await access(new URL('../'+image,import.meta.url));
+  const steps=[];
+  for(const [index,step] of guide.steps.entries()){
+    const stepImage=step.image?'public/tutorials/'+step.image+'.webp':null;
+    if(stepImage)await access(new URL('../'+stepImage,import.meta.url));
+    const imageLink=stepImage?' [Ver imagem da etapa]('+stepImage+')':'';
+    steps.push((index+1)+'. **'+step.title+'**. '+step.detail+imageLink);
+  }
   lines.push('','<a id="tutorial-'+guide.image+'"></a>','### '+guide.title,'','**Onde acessar** · '+guide.access,'',
-    '<details>','<summary>Ver passos e imagem</summary>','',
-    ...guide.steps.map((step,index)=>(index+1)+'. **'+step.title+'**. '+step.detail),
+    '<details>','<summary>Ver passos e imagens</summary>','',...steps,
     '','!['+guide.title+' na Morgana]('+image+')','','</details>');
 }
 lines.push('',end);

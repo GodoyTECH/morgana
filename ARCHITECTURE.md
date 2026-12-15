@@ -1,6 +1,6 @@
 # Arquitetura
 
-React, TypeScript e Vite renderizam as três áreas da plataforma. `src/services.ts` centraliza as chamadas ao backend. Os componentes de formulário, tabelas, estados vazios e navegação são compartilhados. A PWA registra um service worker que armazena somente fontes e bundles estáticos versionados.
+React, TypeScript e Vite renderizam os painéis de cada perfil e a vitrine. `src/services.ts` centraliza as chamadas ao backend. Os componentes de formulário, tabelas, estados vazios e navegação são compartilhados. A PWA registra um service worker que armazena somente fontes e bundles estáticos versionados.
 
 A API REST em `backend/app.mjs` usa Express e valida entradas com Zod. A mesma aplicação HTTP roda integrada ao Vite no desenvolvimento e pelo adaptador `backend/functions/api.mjs` no Netlify. As regras de domínio estão nos modelos, nas rotas e nas restrições SQL. O navegador recebe dados pelo prefixo `/api/` na mesma origem.
 

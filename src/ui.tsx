@@ -4,7 +4,7 @@ import { appUrl } from './app-profile';
 import { api } from './services';
 
 export type RecordData = Record<string, any>;
-export type User = {id:string;name:string;email:string;role:'admin'|'owner'|'caretaker'|'resident';permissions:string[];must_change_password:boolean};
+export type User = {id:string;name:string;email:string;role:'admin'|'owner'|'caretaker'|'cleaner'|'resident';permissions:string[];must_change_password:boolean};
 export function useData<T>(path: string | null, refreshMs?:number) {
   const [result,setResult]=useState<{path:string;data:T}>();
   const [failure,setFailure]=useState<{path:string;message:string}>();
@@ -112,4 +112,5 @@ export function DataTable({columns,items,actions}:{columns:{label:string;key?:st
     <tbody>{items.map((item,index)=><tr key={item.id||index}>{columns.map(column=><td key={column.label} data-label={column.label}>{column.render?column.render(item):item[column.key||'']||'—'}</td>)}{actions&&<td className="table-actions">{actions(item)}</td>}</tr>)}</tbody></table></div>;
 }
 export function Info({children}:{children:ReactNode}) { return <p className="notice"><CircleHelp size={17}/>{children}</p>; }
-export const can=(user:User,permission?:string)=>user.role==='admin'||(user.role==='caretaker'&&permission==='manage_maintenance')||Boolean(permission&&user.role==='owner'&&user.permissions.includes(permission));
+export const isWorkOperator=(user:User)=>user.role==='caretaker'||user.role==='cleaner';
+export const can=(user:User,permission?:string)=>user.role==='admin'||(isWorkOperator(user)&&permission==='manage_maintenance')||Boolean(permission&&user.role==='owner'&&user.permissions.includes(permission));

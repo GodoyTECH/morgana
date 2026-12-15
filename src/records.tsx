@@ -127,7 +127,7 @@ export function Records({kind,user,go}:{kind:'properties'|'units'|'residents'|'l
       }}/>:<dl className="detail-list">{fields[kind].map(field=><div key={field.key}><dt>{field.label}</dt><dd>{field.type==='checkbox'?edit[field.key]?'Sim':'Não':field.options?.find(option=>option.value===edit[field.key])?.label||edit[field.key]||'—'}</dd></div>)}</dl>}
     </Modal>}
     {account&&<Modal help={<TutorialButton topic="residents"/>} title={'Acesso ao portal · '+account.name} onClose={()=>setAccount(null)}><p className="muted">Defina uma senha temporária e entregue-a ao morador por um canal seguro. A senha deverá ser alterada no primeiro acesso.</p><Form fields={[{key:'email',label:'E-mail de acesso',type:'email',required:true},temporary]} initial={account} onSave={async value=>{await api('/residents/'+account.id+'/account','POST',value);source.reload();setAccount(null);setMessage('Acesso configurado.');}}/></Modal>}
-    {photos&&<Modal help={<TutorialButton topic="photos"/>} title={photos.name||photos.title} onClose={()=>setPhotos(null)}><MediaGallery kind={kind==='properties'?'property':'listing'} id={photos.id} editable={editable}/></Modal>}
+    {photos&&<Modal help={<TutorialButton topic={kind==='properties'?'propertyPhotos':'photos'}/>} title={photos.name||photos.title} onClose={()=>setPhotos(null)}><MediaGallery kind={kind==='properties'?'property':'listing'} id={photos.id} editable={editable}/></Modal>}
   </>;
 }
 function PropertyCard({row,actions}:{row:RecordData;actions:React.ReactNode}){

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { rows } from './db.mjs';
-import { HttpError, canTrackWork, canWrite } from './security.mjs';
+import { HttpError, canTrackWork, canWrite, isWorkOperator } from './security.mjs';
 import { audit, localDate, money, serviceHoursAvailable } from './models.mjs';
 
 const localTimestamp = z.iso.datetime({local:true}).refine(
@@ -25,7 +25,8 @@ async function parseWorkPeriod(db,interval) {
 
 export async function ensureWorkDay(db,user,date) {
   await rows(`INSERT INTO work_days(user_id,work_date,rent_percent)
-    SELECT $1,$2,rent_percent FROM work_settings ON CONFLICT DO NOTHING`,[user,date],db);
+    SELECT $1,$2,CASE WHEN u.role='cleaner' THEN 0 ELSE w.rent_percent END
+    FROM work_settings w JOIN users u ON u.id=$1 ON CONFLICT DO NOTHING`,[user,date],db);
 }
 
 export async function startWorkSession(db,user,ticketId) {
@@ -48,7 +49,7 @@ export async function recordServiceHours(db,ticket,actor,interval) {
     throw new HttpError(503,'Aplique a migração de horas de manutenção para lançar o serviço.');
   }
   const worker = ticket.assigned_to || actor.id;
-  if (actor.role==='caretaker' && worker!==actor.id) {
+  if (isWorkOperator(actor) && worker!==actor.id) {
     throw new HttpError(403,'Somente o responsável ou a gestão pode lançar as horas deste serviço.');
   }
   const [workerAccount]=await rows('SELECT role FROM users WHERE id=$1',[worker],db);
@@ -71,7 +72,7 @@ export async function recordServiceHours(db,ticket,actor,interval) {
 
 export async function correctWorkSession(db,actor,id,input) {
   const canManage=canWrite(actor,'manage_settings');
-  if(!canManage&&actor.role!=='caretaker')throw new HttpError(403,'Sua conta não pode editar sessões.');
+  if(!canManage&&!isWorkOperator(actor))throw new HttpError(403,'Sua conta não pode editar sessões.');
   const [target]=await rows('SELECT user_id FROM work_sessions WHERE id=$1 AND ($2::uuid IS NULL OR user_id=$2)',[
     id,canManage?null:actor.id
   ],db);

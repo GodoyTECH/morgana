@@ -232,6 +232,21 @@ LEFT JOIN maintenance_tickets t ON t.id = s.maintenance_ticket_id;
 $migration_4$;
     INSERT INTO schema_migrations (file) VALUES ('005_maintenance_work_hours.sql');
   END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM schema_migrations WHERE file = '006_work_rent_and_cleaning.sql') THEN
+    EXECUTE $migration_5$
+INSERT INTO roles(name) VALUES ('cleaner') ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS work_rent_settlements (
+  user_id uuid NOT NULL REFERENCES users(id),
+  month date NOT NULL CHECK (extract(day FROM month)=1),
+  settled_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  settled_by uuid NOT NULL REFERENCES users(id),
+  PRIMARY KEY (user_id, month)
+);
+$migration_5$;
+    INSERT INTO schema_migrations (file) VALUES ('006_work_rent_and_cleaning.sql');
+  END IF;
 END
 $morgana_migrations$;
 

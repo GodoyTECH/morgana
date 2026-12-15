@@ -13,7 +13,7 @@ const closingDetails=z.object({
 export async function discountClosings() {
   const entries=await rows(`SELECT a.id,u.name,a.detail FROM activity_logs a
     JOIN users u ON u.id=a.entity_id
-    WHERE a.entity='work_days' AND a.action='work-period-close' AND u.role='caretaker'
+    WHERE a.entity='work_days' AND a.action='work-period-close' AND u.role IN ('caretaker','cleaner')
     ORDER BY a.detail->>'fim' DESC,a.created_at DESC`);
   return entries.flatMap(entry=>{
     const parsed=closingDetails.safeParse(entry.detail);
@@ -26,7 +26,7 @@ export async function discountClosings() {
 
 export async function importClosingDiscounts(db,id,actorId) {
   const receipt=first(await rows(`SELECT a.entity_id,a.detail FROM activity_logs a JOIN users u ON u.id=a.entity_id
-    WHERE a.id=$1 AND a.entity='work_days' AND a.action='work-period-close' AND u.role='caretaker'
+    WHERE a.id=$1 AND a.entity='work_days' AND a.action='work-period-close' AND u.role IN ('caretaker','cleaner')
     FOR UPDATE OF a`,[id],db),'Fechamento não encontrado.');
   const {inicio,fim,adiantamentos}=closingDetails.parse(receipt.detail);
   if(inicio>fim||fim>localDate())throw new HttpError(400,'O período do fechamento é inválido.');

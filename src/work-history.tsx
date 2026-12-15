@@ -25,8 +25,8 @@ export function WorkHistory() {
   return <>
     <PageTitle help={<TutorialButton topic="history"/>} title="Zelador" description="Acompanhe as sessões, alterações de horas e descontos registrados." actions={<>
       <a href={appUrl('/horas')} className="btn secondary">Ver sessões</a>
-      <Select label="Zelador" value={worker} onChange={setWorker} options={[
-        {value:'',label:'Todos os zeladores'},...workers.map(([value,label])=>({value,label}))
+      <Select label="Profissional" value={worker} onChange={setWorker} options={[
+        {value:'',label:'Toda a equipe'},...workers.map(([value,label])=>({value,label}))
       ]}/>
     </>}/>
     <ErrorNotice message={source.error}/>
@@ -35,7 +35,7 @@ export function WorkHistory() {
       <div className="panel-header"><h2>Histórico de lançamentos</h2></div>
       <DataTable items={entries.filter(row=>!worker||row.zelador_id===worker)} columns={[
         {label:'Registrado em',render:row=>dateLabel(row.created_at)+' às '+hour(row.created_at)},
-        {label:'Zelador',key:'zelador'},{label:'Responsável pelo registro',key:'autor'},
+        {label:'Profissional',key:'zelador'},{label:'Responsável pelo registro',key:'autor'},
         {label:'Ação',render:row=>{
           if(row.entity==='work_sessions')return sessionActions[row.action]||'Sessão registrada';
           return discountActions[row.action]||'Desconto registrado';

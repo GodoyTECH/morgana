@@ -1,16 +1,17 @@
 import { TutorialButton } from './tutorial';
+import { TutorialLibrary, TutorialWelcome } from './tutorial-library';
 import { appLabels, appLocation, appProfile, appUrl } from './app-profile';
 import { InstallApp } from './install-app';
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ArrowRight, ArrowUpRight, Bell, Building2, CalendarDays, ChevronRight, CircleHelp, Clock3, DoorOpen, FileBarChart2, Globe2, Home, LayoutDashboard, LogOut, Menu, Receipt, Settings2, Tags, Users, Wallet, Wrench, X } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Bell, BookOpen, Building2, CalendarDays, ChevronRight, CircleHelp, Clock3, DoorOpen, FileBarChart2, Globe2, Home, LayoutDashboard, LogOut, Menu, Receipt, Settings2, Tags, Users, Wallet, Wrench, X } from 'lucide-react';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/dm-sans';
 import '@fontsource/dm-serif-display';
 import './styles.css';
 import './visual.css';
 import { api, dateLabel, initials } from './services';
-import { Brand, Empty, ErrorNotice, Form, Loading, Modal, type RecordData, type User, useData } from './ui';
+import { Brand, Empty, ErrorNotice, Form, isWorkOperator, Loading, Modal, type RecordData, type User, useData } from './ui';
 import { Dashboard } from './dashboard';
 import { FirstAccess, ManagementRecovery } from './setup';
 import { Leases, Records, Rentals } from './records';
@@ -27,12 +28,13 @@ const adminNav=[
 ] as const;
 const residentNav=[{title:'Meu portal',items:[['/portal','Minha unidade',Home],['/portal/suporte','Meu suporte',Wrench]]}] as const;
 const caretakerNav=[{title:'Operação',items:[adminNav[1].items[0],adminNav[1].items[1],adminNav[1].items[2]]}] as const;
-const roleLabel={admin:'Gestão',owner:'Proprietária',caretaker:'Zelador',resident:'Morador'};
+const helpNav={title:'Ajuda',items:[['/tutoriais','Tutoriais',BookOpen]]} as const;
+const roleLabel={admin:'Gestão',owner:'Proprietária',caretaker:'Zelador',cleaner:'Limpeza',resident:'Morador'};
 type Session={user:User|null;demo:boolean};
 
 function Login({demo,onLogin,go}:{demo:boolean;onLogin:()=>void;go:(path:string)=>void}) {
   const [error,setError]=useState(''),[busy,setBusy]=useState(false);
-  const accounts=[['gestao','Administração'],['zelador','Zelador'],['moradora','Moradora']];
+  const accounts=[['gestao','Administração'],['zelador','Zelador'],['limpeza','Limpeza'],['moradora','Moradora']];
   const demoAccounts=appProfile?accounts.filter(([key])=>key===(appProfile==='morador'?'moradora':appProfile)):accounts;
   async function login(credentials:RecordData) {
     await api('/login','POST',credentials);
@@ -85,15 +87,16 @@ function App(){
   if(!user)return <Login demo={session.data.demo} onLogin={session.reload} go={go}/>;
   if(user.must_change_password)return <main className="bootstrap"><Brand/><section className="card panel"><div className="tutorial-heading"><h1>Troque sua senha temporária</h1><TutorialButton topic="login"/></div><p>Defina uma senha para acessar a plataforma.</p><ChangePassword onDone={session.reload}/><button className="text-button" onClick={async()=>{await api('/logout','POST');session.reload();}}>Sair</button></section></main>;
   const resident=user.role==='resident';
-  const caretaker=user.role==='caretaker';
-  const nav=resident?residentNav:caretaker?caretakerNav:adminNav;
-  const current=resident?(path==='/portal/suporte'?path:'/portal'):
+  const caretaker=isWorkOperator(user);
+  const nav=[...(resident?residentNav:caretaker?caretakerNav:adminNav),helpNav];
+  const current=path==='/tutoriais'?path:resident?(path==='/portal/suporte'?path:'/portal'):
     caretaker?(caretakerNav[0].items.some(([route])=>path===route)?path:'/horas'):
     path==='/entrar'?'/':path;
   const label=nav.flatMap(group=>group.items.map(([p,l])=>({p,l}))).find(item=>item.p===current)?.l||'Painel';
   const query=new URLSearchParams(location.split('?')[1]);
   let content:React.ReactNode;
-  if(resident)content=<ResidentPortal user={user} go={go} view={current==='/portal/suporte'?'support':'home'}/>;
+  if(current==='/tutoriais')content=<TutorialLibrary role={user.role}/>;
+  else if(resident)content=<ResidentPortal user={user} go={go} view={current==='/portal/suporte'?'support':'home'}/>;
   else switch(current){
     case '/imoveis': content=<Records kind="properties" key="properties" user={user} go={go}/>;break;
     case '/unidades': content=<Records kind="units" key="units" user={user} go={go}/>;break;
@@ -121,12 +124,15 @@ function App(){
       <div className="sidebar-footer"><a className="public-shortcut" href="/vitrine" target="_blank" rel="noreferrer"><Globe2 size={17}/> Vitrine pública <ArrowUpRight size={14}/></a>
       <button className="sidebar-account" onClick={()=>setAccount(true)}><span className="avatar">{initials(user.name)}</span><span><b>{user.name}</b><small>{roleLabel[user.role]}</small></span><ChevronRight size={16}/></button></div>
     </aside>
-    <div className="workspace"><header className="topbar"><div className="breadcrumb"><button className="icon-btn mobile-menu" aria-label="Abrir menu" onClick={()=>setMenu(true)}><Menu size={22}/></button><span>{resident?'Portal do morador':caretaker?'Painel do zelador':'Painel de gestão'}</span><ChevronRight size={14}/><b>{label}</b></div>
-      <div className="top-actions"><InstallApp/>{session.data.demo&&<span className="demo-tag"><i/> Demonstração</span>}<a className="icon-btn help-icon" href="/privacidade" aria-label="Privacidade e ajuda"><CircleHelp size={20}/></a>
+    <div className="workspace"><header className="topbar"><div className="breadcrumb"><button className="icon-btn mobile-menu" aria-label="Abrir menu" onClick={()=>setMenu(true)}><Menu size={22}/></button><span>{resident?'Portal do morador':user.role==='cleaner'?'Painel da limpeza':caretaker?'Painel do zelador':'Painel de gestão'}</span><ChevronRight size={14}/><b>{label}</b></div>
+      <div className="top-actions"><InstallApp/>{session.data.demo&&<span className="demo-tag"><i/> Demonstração</span>}<button className="icon-btn help-icon" type="button" onClick={()=>go('/tutoriais')} aria-label="Abrir tutoriais"><CircleHelp size={20}/></button>
         {!resident&&!caretaker&&<button className="icon-btn bell" aria-label="Notificações" onClick={()=>setAlerts(true)}><Bell size={20}/></button>}
         <button className="icon-btn top-avatar" aria-label="Minha conta" onClick={()=>setAccount(true)}><span className="avatar">{initials(user.name)}</span></button>
       </div>
-    </header><main className="content">{content}</main></div>
+    </header><main className="content">
+      <TutorialWelcome key={user.id} userId={user.id} inLibrary={current==='/tutoriais'} onOpen={()=>go('/tutoriais')}/>
+      {content}
+    </main></div>
     <nav className="mobile-nav" aria-label="Navegação rápida">{quick.map(([p,l,Icon])=><button key={p} className={current===p?'active':''} onClick={()=>go(p)}><Icon size={19}/><small>{l==='Controle de horas'?'Horas':l}</small></button>)}<button onClick={()=>setMenu(true)}><Menu size={19}/><small>Mais</small></button></nav>
     {alerts&&<Alerts go={go} onClose={()=>setAlerts(false)}/>}
     {account&&<Modal help={<TutorialButton topic="account"/>} title="Minha conta" onClose={()=>setAccount(false)}><p><strong>{user.name}</strong><br/><span className="muted">{user.email} · {roleLabel[user.role]}</span></p><ChangePassword onDone={()=>setAccount(false)}/><ErrorNotice message={error}/><button className="btn secondary" onClick={logout}><LogOut size={17}/> Sair da conta</button></Modal>}

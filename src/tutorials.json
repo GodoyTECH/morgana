@@ -82,7 +82,8 @@
     "steps": [
       {
         "title": "Cadastre um imóvel",
-        "detail": "Escolha Novo imóvel e informe o nome, o endereço e a cidade. Marque Imóvel ativo e salve."
+        "detail": "Escolha Novo imóvel e informe o nome, o endereço e a cidade. Marque Imóvel ativo e salve.",
+        "image": "property-form"
       },
       {
         "title": "Atualize o cadastro",
@@ -90,7 +91,8 @@
       },
       {
         "title": "Adicione fotos e unidades",
-        "detail": "Abra o ícone Fotografias no cartão para enviar imagens. Em Unidades, vincule as kitnets ao imóvel cadastrado."
+        "detail": "Abra o ícone Fotografias no cartão para enviar imagens. Em Unidades, vincule as kitnets ao imóvel cadastrado.",
+        "image": "photos"
       }
     ]
   },
@@ -101,7 +103,8 @@
     "steps": [
       {
         "title": "Vincule a unidade",
-        "detail": "Selecione Nova unidade e escolha o imóvel. Informe a identificação e as características da kitnet."
+        "detail": "Selecione Nova unidade e escolha o imóvel. Informe a identificação e as características da kitnet.",
+        "image": "unit-form"
       },
       {
         "title": "Defina situação e valores",
@@ -128,7 +131,8 @@
       },
       {
         "title": "Configure o acesso",
-        "detail": "Abra o ícone de chave na linha do morador. Defina o e-mail de acesso e uma senha temporária. Entregue a senha por um canal seguro para que o morador a troque no primeiro login."
+        "detail": "Abra o ícone de chave na linha do morador. Defina o e-mail de acesso e uma senha temporária. Entregue a senha por um canal seguro para que o morador a troque no primeiro login.",
+        "image": "resident-access"
       }
     ]
   },
@@ -139,7 +143,8 @@
     "steps": [
       {
         "title": "Crie uma locação",
-        "detail": "Use Nova locação, selecione o morador e a unidade. Preencha o início, o valor e o dia de vencimento. Confira e salve."
+        "detail": "Use Nova locação, selecione o morador e a unidade. Preencha o início, o valor e o dia de vencimento. Confira e salve.",
+        "image": "lease-form"
       },
       {
         "title": "Edite a locação vigente",
@@ -147,7 +152,8 @@
       },
       {
         "title": "Encerre o vínculo",
-        "detail": "Use Encerrar e informe a data efetiva. A Gestão mantém o histórico e o acesso do morador ao portal é revogado."
+        "detail": "Use Encerrar e informe a data efetiva. A Gestão mantém o histórico e o acesso do morador ao portal é revogado.",
+        "image": "lease-close"
       }
     ]
   },
@@ -158,7 +164,8 @@
     "steps": [
       {
         "title": "Gere uma cobrança",
-        "detail": "Use Nova cobrança, escolha a locação e informe a competência. Os valores padrão vêm da locação e da unidade. Confira os adicionais, descontos e vencimento."
+        "detail": "Use Nova cobrança, escolha a locação e informe a competência. Os valores padrão vêm da locação e da unidade. Confira os adicionais, descontos e vencimento.",
+        "image": "rental-form"
       },
       {
         "title": "Encontre e revise a cobrança",
@@ -166,7 +173,8 @@
       },
       {
         "title": "Confira um recebimento",
-        "detail": "No registro do morador, abra Registrar pagamento ou Detalhes. Confira o saldo e a lista de pagamentos confirmados."
+        "detail": "No registro do morador, abra Registrar pagamento ou Detalhes. Confira o saldo e a lista de pagamentos confirmados.",
+        "image": "payment"
       }
     ]
   },
@@ -185,7 +193,8 @@
       },
       {
         "title": "Confira o novo saldo",
-        "detail": "Um valor abaixo do saldo gera pagamento parcial. Ao receber o saldo integral, a situação passa a Pago. O histórico mostra data, valor e responsável por cada confirmação."
+        "detail": "Um valor abaixo do saldo gera pagamento parcial. Ao receber o saldo integral, a situação passa a Pago. O histórico mostra data, valor e responsável por cada confirmação.",
+        "image": "payment-partial"
       }
     ]
   },
@@ -196,21 +205,24 @@
     "steps": [
       {
         "title": "Cadastre um anúncio",
-        "detail": "Use Novo anúncio e selecione a unidade. Informe título e descrição. Preencha o preço anunciado quando for diferente do aluguel cadastrado."
+        "detail": "Use Novo anúncio e selecione a unidade. Informe título e descrição. Preencha o preço anunciado quando for diferente do aluguel cadastrado.",
+        "image": "listing-form"
       },
       {
         "title": "Prepare a publicação",
-        "detail": "Use o ícone Fotografias para enviar e ordenar imagens. Defina se o bairro deve aparecer e marque Publicar na vitrine."
+        "detail": "Use o ícone Fotografias para enviar e ordenar imagens. Defina se o bairro deve aparecer e marque Publicar na vitrine.",
+        "image": "photos"
       },
       {
         "title": "Confira a vitrine",
-        "detail": "Abra a vitrine e localize o anúncio. Para aparecer, ele precisa estar publicado e a unidade precisa estar disponível em um imóvel ativo."
+        "detail": "Abra a vitrine e localize o anúncio. Para aparecer, ele precisa estar publicado e a unidade precisa estar disponível em um imóvel ativo.",
+        "image": "catalog"
       }
     ]
   },
   "photos": {
-    "title": "Enviar e organizar fotografias",
-    "access": "Fotografias de imóveis, anúncios e chamados",
+    "title": "Enviar e organizar fotografias do anúncio",
+    "access": "Gestão → Anúncios → Fotografias",
     "image": "photos",
     "steps": [
       {
@@ -222,14 +234,29 @@
         "detail": "Confira as miniaturas, remova as que não deseja e toque em Enviar. Aguarde a confirmação antes de fechar."
       },
       {
-        "title": "Organize ou identifique a etapa",
-        "detail": "Em imóveis e anúncios, use Ordem para posicionar cada imagem. Em chamados, indique Solicitação, Antes ou Depois, conforme o seu perfil."
+        "title": "Organize a galeria",
+        "detail": "Use Ordem para posicionar cada imagem no anúncio. Confira o resultado na vitrine depois de publicar o anúncio."
+      }
+    ]
+  },
+  "propertyPhotos": {
+    "title": "Adicionar fotografias do imóvel",
+    "access": "Gestão → Imóveis → Fotografias",
+    "image": "property-photos",
+    "steps": [
+      {
+        "title": "Abra as fotografias do imóvel",
+        "detail": "Em Imóveis, use o botão de câmera na linha do imóvel para abrir a galeria dele."
+      },
+      {
+        "title": "Envie e organize os arquivos",
+        "detail": "Toque em Adicionar fotos, confira as miniaturas e envie os arquivos. Use Ordem para posicionar cada foto na galeria do imóvel."
       }
     ]
   },
   "maintenance": {
     "title": "Acompanhar chamados de manutenção",
-    "access": "Gestão ou Zelador → Manutenção",
+    "access": "Gestão, Zelador ou Limpeza → Manutenção",
     "image": "maintenance",
     "steps": [
       {
@@ -242,7 +269,8 @@
       },
       {
         "title": "Atenda e conclua",
-        "detail": "Em Detalhes, use Iniciar atendimento, anexe evidências e selecione Finalizar serviço. O Controle de horas recebe as sessões vinculadas ao atendimento."
+        "detail": "Em Detalhes, use Iniciar atendimento, anexe evidências e selecione Finalizar serviço. O Controle de horas recebe as sessões vinculadas ao atendimento.",
+        "image": "service"
       }
     ]
   },
@@ -257,7 +285,8 @@
       },
       {
         "title": "Registre a situação e as evidências",
-        "detail": "Use Alterar situação quando o serviço precisar aguardar. Em Fotografias, escolha Antes ou Depois e envie as evidências correspondentes."
+        "detail": "Use Alterar situação quando o serviço precisar aguardar. Em Fotografias, escolha Antes ou Depois e envie as evidências correspondentes.",
+        "image": "service-photos"
       },
       {
         "title": "Confirme a conclusão",
@@ -276,29 +305,34 @@
     "steps": [
       {
         "title": "Use o cronômetro",
-        "detail": "Toque em Iniciar trabalho no começo da atividade e Finalizar trabalho no fim. Atendimentos e cronômetro entram no mesmo total."
+        "detail": "Toque em Iniciar trabalho no começo da atividade e Finalizar trabalho no fim. Atendimentos e cronômetro entram no mesmo total.",
+        "image": "hours-clock"
       },
       {
         "title": "Veja todos os dias",
-        "detail": "Use Todos os meses e Todos os dias para o acumulado. Abra Índice por dia ou use o filtro de dia para conferir um lançamento específico."
+        "detail": "Use Todos os meses e Todos os dias para o acumulado. Abra Índice por dia ou use o filtro de dia para conferir um lançamento específico.",
+        "image": "hours-index"
       },
       {
         "title": "Edite uma sessão concluída",
-        "detail": "Na sessão, use Editar sessão. Corrija o início, o fim e o valor por hora. O Zelador edita as próprias horas, e a Gestão também pode corrigir registros da equipe."
+        "detail": "Na sessão, use Editar sessão. Corrija o início, o fim e o valor por hora. O Zelador edita as próprias horas, e a Gestão também pode corrigir registros da equipe.",
+        "image": "hours-edit"
       },
       {
         "title": "Registre um adiantamento",
-        "detail": "Use Novo desconto e informe a data e o valor. O adiantamento entra uma vez no total de descontos da remuneração."
+        "detail": "Use Novo desconto e informe a data e o valor. O adiantamento entra uma vez no total de descontos da remuneração.",
+        "image": "hours-discount"
       },
       {
         "title": "Entenda o pagamento pessoal",
-        "detail": "O percentual de aluguel incide sobre o valor bruto. Os descontos saem da parte pessoal. Se eles ultrapassarem essa parte, o pagamento pessoal mostra um valor negativo."
+        "detail": "Cada mês tem um limite de R$ 1.100,00 de aluguel para o Zelador. As horas acima do limite entram na parte pessoal, de onde saem os descontos.",
+        "image": "hours"
       }
     ]
   },
   "calendar": {
     "title": "Consultar o calendário de trabalho",
-    "access": "Gestão ou Zelador → Calendário",
+    "access": "Gestão, Zelador ou Limpeza → Calendário",
     "image": "calendar",
     "steps": [
       {
@@ -326,7 +360,8 @@
       },
       {
         "title": "Importe um fechamento anterior",
-        "detail": "Use Importar descontos do fechamento e selecione o fechamento disponível. O sistema usa a data final como referência e verifica lançamentos que podem coincidir."
+        "detail": "Use Importar descontos do fechamento e selecione o fechamento disponível. O sistema usa a data final como referência e verifica lançamentos que podem coincidir.",
+        "image": "closing"
       },
       {
         "title": "Confira o total",
@@ -379,7 +414,7 @@
     "steps": [
       {
         "title": "Filtre a equipe",
-        "detail": "Em Todos os zeladores, escolha um profissional para consultar os registros dele."
+        "detail": "Em Toda a equipe, escolha um profissional para consultar os registros dele."
       },
       {
         "title": "Confira autor e alterações",
@@ -398,7 +433,7 @@
     "steps": [
       {
         "title": "Defina a remuneração",
-        "detail": "Informe o valor padrão por hora e o percentual do bruto destinado ao aluguel. Salve em Salvar configurações. A nova tarifa vale para as próximas sessões, e os descontos saem da parte pessoal."
+        "detail": "Informe o valor por hora e o percentual do bruto destinado ao aluguel do Zelador. O teto é de R$ 1.100,00 por mês. A Limpeza recebe a remuneração sem esse repasse."
       },
       {
         "title": "Configure os pontos de contato",
@@ -406,7 +441,8 @@
       },
       {
         "title": "Gerencie a equipe",
-        "detail": "A Gestão cria a conta de Zelador em Nova conta. Use Gerenciar para redefinir uma senha temporária ou atualizar as permissões de uma conta da Proprietária."
+        "detail": "Use Nova conta para cadastrar Zelador ou Limpeza. Use Gerenciar para redefinir uma senha temporária ou atualizar as permissões de uma conta da Proprietária.",
+        "image": "staff-form"
       },
       {
         "title": "Altere sua senha",
@@ -536,6 +572,48 @@
       {
         "title": "Fale com a administração",
         "detail": "Use o e-mail mostrado na página, quando cadastrado, ou o contato fornecido na locação para assuntos sobre seus dados."
+      }
+    ]
+  },
+  "monthlyRent": {
+    "title": "Acompanhar o teto mensal do aluguel",
+    "access": "Controle de horas → Aluguel mensal do zelador",
+    "image": "monthly-rent",
+    "steps": [
+      {
+        "title": "Confira o mês",
+        "detail": "Selecione um mês no Controle de horas. A parte do aluguel é calculada sobre o bruto do Zelador até R$ 1.100,00 por mês."
+      },
+      {
+        "title": "Confira o saldo do mês",
+        "detail": "Quando a meta é atingida, as próximas horas entram integralmente na parte pessoal. Um novo mês começa com uma nova meta."
+      },
+      {
+        "title": "Registre um aluguel já quitado",
+        "detail": "Na Gestão, use Registrar aluguel pago quando esse mês já foi quitado por fora. O sistema mantém o que já foi destinado pelas horas e congela novos repasses daquele mês.",
+        "image": "monthly-rent-confirm"
+      }
+    ]
+  },
+  "cleaningHours": {
+    "title": "Registrar e conferir horas da Limpeza",
+    "access": "Limpeza → Controle de horas",
+    "image": "cleaning-hours",
+    "steps": [
+      {
+        "title": "Inicie e finalize a jornada",
+        "detail": "Use Iniciar trabalho quando começar e Finalizar trabalho ao encerrar. Os atendimentos também podem registrar horas.",
+        "image": "cleaning-clock"
+      },
+      {
+        "title": "Confira o valor da jornada",
+        "detail": "Todo o bruto das horas vai para o pagamento pessoal. Adiantamentos e descontos reduzem apenas esse pagamento.",
+        "image": "cleaning-hours"
+      },
+      {
+        "title": "Ajuste um registro, se precisar",
+        "detail": "Abra Editar sessão para corrigir o início, o fim ou o valor por hora. O histórico da Gestão registra a alteração.",
+        "image": "cleaning-edit"
       }
     ]
   }

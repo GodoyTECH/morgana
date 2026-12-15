@@ -3,7 +3,7 @@ import multer from 'multer';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { rows, transaction } from './db.mjs';
-import { HttpError, identifier, canWrite, isProduction } from './security.mjs';
+import { HttpError, identifier, canWrite, isProduction, isWorkOperator } from './security.mjs';
 import { activeResident, audit, first } from './models.mjs';
 import { storage } from './storage/provider.mjs';
 
@@ -24,7 +24,7 @@ async function authorize(req, change = false) {
   const kind = z.enum(['property','listing','ticket']).parse(req.params.kind);
   const id = identifier.parse(req.params.id);
   const [table,fk,parent,permission] = types[kind];
-  if (req.user.role==='caretaker' && kind!=='ticket') throw new HttpError(403,'Acesso restrito às fotos de manutenção.');
+  if (isWorkOperator(req.user) && kind!=='ticket') throw new HttpError(403,'Acesso restrito às fotos de manutenção.');
   if (req.user.role==='resident') {
     if (kind!=='ticket') throw new HttpError(404,'Registro não encontrado.');
     const resident = await activeResident(req.user.id);

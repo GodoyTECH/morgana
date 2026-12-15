@@ -160,8 +160,7 @@ test('fotografias privadas, validação e revogação de mídia pública',async(
   await request(app).get('/api/public/photos/'+item.id).expect(404);
 });
 test('cronômetro persistente, taxa histórica e descontos sem duplicação',async()=>{
-  const work=(await admin.get('/api/work').expect(200)).body;
-  const worker=work.workers[0].id,today=localDate();
+  const worker=(await admin.get('/api/session').expect(200)).body.user.id,today=localDate();
   const starts=await Promise.all([admin.post('/api/work/start').send({}),admin.post('/api/work/start').send({})]);
   assert.deepEqual(starts.map(res=>res.status).sort(),[201,409]);
   const fresh=await login('gestao');
@@ -284,7 +283,7 @@ test('SQL do Neon e primeiro acesso pelo navegador em banco vazio',async()=>{
     await rows(sql);
     await migrate();
     const migrations=await rows('SELECT file FROM schema_migrations ORDER BY file');
-    assert.equal(migrations.length,5);
+    assert.equal(migrations.length,6);
     delete process.env.MORGANA_SETUP_TOKEN;
     await signIn.post('/api/setup').send(setup).expect(404);
     process.env.MORGANA_SETUP_TOKEN=token;
@@ -422,7 +421,7 @@ test('login respeita os 72 bytes e não compartilha tentativas quando falta IP d
   }
 });
 
-test('os três aplicativos têm sessões independentes e login restrito ao perfil',async()=>{
+test('os aplicativos de cada perfil têm sessões independentes e login restrito ao perfil',async()=>{
   const browser=request.agent(app);
   await browser.post('/api/login').send({email:'gestao@morgana.example',password}).expect(200);
   const handoff=await browser.post('/api/app-session').send({}).expect(200);
@@ -431,8 +430,9 @@ test('os três aplicativos têm sessões independentes e login restrito ao perfi
 
   await browser.post('/api/app/zelador/login').send({email:'gestao@morgana.example',password}).expect(403);
   await browser.post('/api/app/zelador/login').send({email:'zelador@morgana.example',password}).expect(200);
+  await browser.post('/api/app/limpeza/login').send({email:'limpeza@morgana.example',password}).expect(200);
   await browser.post('/api/app/morador/login').send({email:'moradora@morgana.example',password}).expect(200);
-  for(const [profile,role] of [['gestao','admin'],['zelador','caretaker'],['morador','resident']]){
+  for(const [profile,role] of [['gestao','admin'],['zelador','caretaker'],['morador','resident'],['limpeza','cleaner']]){
     const {user}=(await browser.get('/api/app/'+profile+'/session').expect(200)).body;
     assert.equal(user.role,role);
   }
@@ -445,6 +445,7 @@ test('os três aplicativos têm sessões independentes e login restrito ao perfi
   assert.equal((await browser.get('/api/app/zelador/session').expect(200)).body.user,null);
   assert.equal((await browser.get('/api/app/gestao/session').expect(200)).body.user.role,'admin');
   assert.equal((await browser.get('/api/app/morador/session').expect(200)).body.user.role,'resident');
+  assert.equal((await browser.get('/api/app/limpeza/session').expect(200)).body.user.role,'cleaner');
   assert.equal((await browser.get('/api/session').expect(200)).body.user.role,'admin');
   await request(app).get('/api/app/gestao/dashboard').expect(401);
 });
@@ -629,4 +630,60 @@ test('importa os adiantamentos do fechamento como descontos sem repetir lançame
   const {days}=(await worker.get('/api/work?from='+dates.fim+'&to='+dates.fim).expect(200)).body;
   assert.equal(days[0].deductions,140);
   assert.deepEqual(days[0].discounts.map(item=>item.reason),['Adiantamento','Adiantamento']);
+});
+
+test('aluguel do zelador tem teto mensal, confirmação de quitação e limpeza sem desconto de aluguel',async()=>{
+  const {workReport}=await import('../backend/models.mjs');
+  const caretaker=await login('zelador');
+  const cleaner=await login('limpeza');
+  const caretakerId=(await caretaker.get('/api/session').expect(200)).body.user.id;
+  const cleanerId=(await cleaner.get('/api/session').expect(200)).body.user.id;
+  async function addDay(worker,date,rate,recordedAt=date+'T09:01:00-03:00'){
+    await rows('INSERT INTO work_days(user_id,work_date,rent_percent) VALUES($1,$2,50)',[worker,date]);
+    await rows(`INSERT INTO work_sessions(user_id,work_date,started_at,ended_at,hourly_rate,recorded_at)
+      VALUES($1,$2,$3,$4,$5,$6)`,[worker,date,date+'T08:00:00-03:00',date+'T09:00:00-03:00',rate,recordedAt]);
+  }
+
+  for(const [date,rate] of [['2025-12-01',1000],['2025-12-02',1500],['2025-12-03',200],['2026-01-03',200]]){
+    await addDay(caretakerId,date,rate);
+  }
+  const report=await workReport('2025-12-01','2026-01-31',caretakerId);
+  const byDate=new Map(report.map(item=>[item.work_date,item]));
+  assert.equal(byDate.get('2025-12-01').rent,500);
+  assert.equal(byDate.get('2025-12-02').rent,600);
+  assert.equal(byDate.get('2025-12-02').personal,900);
+  assert.equal(byDate.get('2025-12-03').personal,200);
+  assert.equal(byDate.get('2026-01-03').rent,100);
+  assert.equal((await workReport('2025-12-02','2025-12-02',caretakerId))[0].rent,600);
+  const december=(await caretaker.get('/api/work/rent?month=2025-12').expect(200)).body.workers[0];
+  assert.equal(december.from_hours,1100);
+  assert.equal(december.paid,true);
+
+  const january={user_id:caretakerId,month:'2026-01'};
+  await caretaker.post('/api/work/rent/settle').send(january).expect(403);
+  await admin.post('/api/work/rent/settle').send(january).expect(200);
+  await admin.post('/api/work/rent/settle').send(january).expect(200);
+  await rows("UPDATE work_rent_settlements SET settled_at='2026-01-03T15:00:00-03:00' WHERE user_id=$1 AND month='2026-01-01'",[caretakerId]);
+  await addDay(caretakerId,'2026-01-04',200);
+  await addDay(caretakerId,'2026-01-02',200,'2026-01-04T12:00:00-03:00');
+  const after=(await workReport('2026-01-04','2026-01-04',caretakerId))[0];
+  assert.equal(after.rent,0);
+  assert.equal(after.personal,200);
+  const backdated=(await workReport('2026-01-02','2026-01-02',caretakerId))[0];
+  assert.equal(backdated.rent,0);
+  assert.equal(backdated.personal,200);
+  const preserved=(await workReport('2026-01-03','2026-01-03',caretakerId))[0];
+  assert.equal(preserved.rent,100);
+  assert.equal((await caretaker.get('/api/work/rent?month=2026-01').expect(200)).body.workers[0].paid,true);
+
+  await addDay(cleanerId,'2026-01-03',280);
+  const own=(await cleaner.get('/api/work?from=2026-01-03&to=2026-01-03&user_id='+caretakerId).expect(200)).body;
+  assert.equal(own.days[0].user_id,cleanerId);
+  assert.equal(own.days[0].rent,0);
+  assert.equal(own.days[0].personal,280);
+  assert.deepEqual((await cleaner.get('/api/work/rent?month=2026-01').expect(200)).body.workers,[]);
+  await cleaner.get('/api/tickets').expect(200);
+  await cleaner.get('/api/settings').expect(403);
+  await cleaner.post('/api/work/start').send({}).expect(201);
+  await cleaner.post('/api/work/stop').send({}).expect(200);
 });

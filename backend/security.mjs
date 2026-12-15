@@ -74,24 +74,25 @@ export function signedIn(req, _res, next) {
   if (req.user.must_change_password && req.path !== '/password') throw new HttpError(403, 'Altere sua senha temporária para continuar.');
   next();
 }
+export const isWorkOperator = user => ['caretaker','cleaner'].includes(user.role);
 export function canWrite(user, permission) {
   return user.role === 'admin' ||
-    (user.role === 'caretaker' && permission === 'manage_maintenance') ||
+    (isWorkOperator(user) && permission === 'manage_maintenance') ||
     (user.role === 'owner' && permission && user.permissions.includes(permission));
 }
-const operations = new Set(['/tickets','/work','/work/start','/work/stop']);
+const operations = new Set(['/tickets','/work','/work/start','/work/stop','/work/rent']);
 export function staff(req, _res, next) {
   const path = req.path.replace(/\/$/,'');
   const ticketUpdate = req.method==='PATCH' && /^\/tickets\/[^/]+$/.test(path);
   const ticketWork = req.method==='POST' && /^\/tickets\/[^/]+\/work$/.test(path);
   const sessionCorrection = req.method==='PATCH' && /^\/work\/sessions\/[^/]+$/.test(path);
   const advance = req.method==='POST' && path==='/work/advances';
-  if (req.user.role === 'resident' || (req.user.role==='caretaker' && !operations.has(path) && !ticketUpdate && !ticketWork && !sessionCorrection && !advance)) {
+  if (req.user.role === 'resident' || (isWorkOperator(req.user) && !operations.has(path) && !ticketUpdate && !ticketWork && !sessionCorrection && !advance)) {
     throw new HttpError(403, 'Acesso restrito à administração.');
   }
   next();
 }
-export const canTrackWork = user => user.role==='admin'||user.role==='caretaker';
+export const canTrackWork = user => user.role==='admin'||isWorkOperator(user);
 export function workCheckpoint(req, _res, next) {
   if (!canTrackWork(req.user)) throw new HttpError(403,'Sua conta não pode registrar horas.');
   next();

@@ -76,7 +76,9 @@ Com o esquema inicial do Morgana instalado, copie [ACESSOS_NEON.sql](ACESSOS_NEO
 
 Em [Recuperar acesso da gestão](https://morganakitnets.netlify.app/recuperar-gestao), use o código de 64 caracteres da linha da gestão em até 30 minutos. Defina uma senha própria. O código perde a validade após o uso e o site revoga as sessões antigas. Se aparecer **código inválido ou expirado** com um código novo, confira o projeto, branch e banco da URL da Function. As senhas temporárias do Zelador e da Moradora são usadas diretamente no login e exigem troca no primeiro acesso.
 
-Gestão e proprietária compartilham o painel de gestão. Para o uso regular, crie a conta de Zelador em **Configurações → Contas da equipe** e vincule a conta de Morador ao cadastro em **Moradores**. O Zelador trabalha na manutenção, no cronômetro e no calendário, com consulta às próprias horas. O Morador consulta somente a unidade vinculada.
+Gestão e proprietária compartilham o painel de gestão. Para o uso regular, crie as contas de Zelador e Limpeza em **Configurações → Contas da equipe → Nova conta** e vincule a conta de Morador ao cadastro em **Moradores**. Zelador e Limpeza trabalham na manutenção, no cronômetro e no calendário, com consulta às próprias horas. O Morador consulta somente a unidade vinculada.
+
+Em instalações existentes, aplique `006_work_rent_and_cleaning.sql` com [NEON_SQL_EDITOR.sql](NEON_SQL_EDITOR.sql) para habilitar a Limpeza em `/app/limpeza/` e permitir o registro de aluguel quitado. Confira a migração na lista retornada pelo editor.
 
 ## Diagnosticar o login
 

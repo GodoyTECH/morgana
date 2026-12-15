@@ -5,8 +5,8 @@ import helmet from 'helmet';
 import bcrypt from 'bcryptjs';
 import { z, ZodError } from 'zod';
 import { rows, transaction } from './db.mjs';
-import { HttpError, identifier, authenticate, readSession, closeSession, signedIn, staff, write, hashPassword, canWrite, protectOrigin, isProduction, workCheckpoint, canTrackWork, traceLogin, loginPassword, openSession } from './security.mjs';
-import { schemas, selectors, saveRecord, first, audit, localDate, shiftDays, cents, charges, activeResident, tickets, publicListings, workReport, serviceHoursAvailable, day, dueDay, short, optional, money, phone, email, categories, ticketStates } from './models.mjs';
+import { HttpError, identifier, authenticate, readSession, closeSession, signedIn, staff, write, hashPassword, canWrite, protectOrigin, isProduction, workCheckpoint, canTrackWork, isWorkOperator, traceLogin, loginPassword, openSession } from './security.mjs';
+import { schemas, selectors, saveRecord, first, audit, localDate, shiftDays, cents, charges, activeResident, tickets, publicListings, workReport, serviceHoursAvailable, workRentAvailable, rentLimitCents, day, dueDay, short, optional, money, phone, email, categories, ticketStates } from './models.mjs';
 import { media, readPublicPhoto } from './media.mjs';
 import { publicDemo } from './public-demo.mjs';
 import { createFirstAdmin, recoverManager } from './setup.mjs';
@@ -335,14 +335,49 @@ api.get('/work',async(req,res)=>{
   const query=z.object({from:day.default(today.slice(0,8)+'01'),to:day.default(today),user_id:identifier.optional()}).parse(req.query);
   const all=req.query.period==='all';
   if(!all&&(query.from>query.to || Date.parse(query.to)-Date.parse(query.from)>366*86400000)) throw new HttpError(400,'Selecione um período de até um ano ou use Todos os meses.');
-  const worker = req.user.role==='caretaker'?req.user.id:query.user_id;
+  const worker = isWorkOperator(req.user)?req.user.id:query.user_id;
   const [days,[active],workers,[settings]]=await Promise.all([
     workReport(all?null:query.from,all?null:query.to,worker),
     rows('SELECT * FROM work_sessions WHERE user_id=$1 AND ended_at IS NULL',[req.user.id]),
-    rows("SELECT id,name FROM users WHERE role IN ('admin','caretaker') AND ($1::uuid IS NULL OR id=$1) ORDER BY name",[req.user.role==='caretaker'?req.user.id:null]),
+    rows("SELECT id,name,role FROM users WHERE role IN ('admin','caretaker','cleaner') AND ($1::uuid IS NULL OR id=$1) ORDER BY name",[isWorkOperator(req.user)?req.user.id:null]),
     rows('SELECT hourly_rate,rent_percent FROM work_settings')
   ]);
   res.json({days,active:active||null,workers,settings,today,serverTime:new Date().toISOString()});
+});
+const workMonth=z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).refine(value=>!value.startsWith('0000'));
+api.get('/work/rent',async(req,res)=>{
+  const month=workMonth.parse(req.query.month??localDate().slice(0,7));
+  const start=month+'-01';
+  const end=new Date(start+'T00:00:00Z');
+  end.setUTCMonth(end.getUTCMonth()+1,0);
+  const employee=isWorkOperator(req.user)?req.user.id:null;
+  const available=await workRentAvailable();
+  const [workers,days,settlements]=await Promise.all([
+    rows("SELECT id,name FROM users WHERE role='caretaker' AND ($1::uuid IS NULL OR id=$1) ORDER BY name",[employee]),
+    workReport(start,end.toISOString().slice(0,10),employee),
+    available?rows('SELECT user_id,settled_at FROM work_rent_settlements WHERE month=$1 AND ($2::uuid IS NULL OR user_id=$2)',[start,employee]):[]
+  ]);
+  const confirmed=new Map(settlements.map(item=>[item.user_id,item.settled_at]));
+  const allocated=new Map();
+  for(const day of days)allocated.set(day.user_id,(allocated.get(day.user_id)||0)+cents(day.rent));
+  res.json({available,month,target:rentLimitCents/100,workers:workers.map(person=>{
+    const amount=allocated.get(person.id)||0;
+    const settledAt=confirmed.get(person.id)||null;
+    return {...person,from_hours:amount/100,settled_at:settledAt,paid:Boolean(settledAt)||amount>=rentLimitCents,
+      remaining:settledAt?0:Math.max(rentLimitCents-amount,0)/100};
+  })});
+});
+api.post('/work/rent/settle',write('manage_settings'),async(req,res)=>{
+  const {user_id,month}=z.object({user_id:identifier,month:workMonth}).parse(req.body);
+  if(month>localDate().slice(0,7))throw new HttpError(400,'Selecione o mês do aluguel pago.');
+  await transaction(async db=>{
+    if(!await workRentAvailable(db))throw new HttpError(503,'Aplique a atualização do aluguel mensal no Neon.');
+    first(await rows("SELECT id FROM users WHERE id=$1 AND role='caretaker' FOR NO KEY UPDATE",[user_id],db),'Zelador não encontrado.');
+    const [entry]=await rows(`INSERT INTO work_rent_settlements(user_id,month,settled_by)
+      VALUES($1,$2,$3) ON CONFLICT(user_id,month) DO NOTHING RETURNING settled_at`,[user_id,month+'-01',req.user.id],db);
+    if(entry)await audit(db,req.user.id,'settle-rent','work_rent_settlements',user_id,{month,settled_at:entry.settled_at});
+  });
+  res.json({ok:true});
 });
 api.post('/work/start',workCheckpoint,async (req,res)=>{
   result(res,await transaction(async db=>{
@@ -394,13 +429,13 @@ api.get('/work/history',async(_req,res)=>{
     LEFT JOIN work_sessions ws ON a.entity='work_sessions' AND ws.id=a.entity_id
     LEFT JOIN work_discounts wd ON a.entity='work_discounts' AND wd.id=a.entity_id
     JOIN users worker ON worker.id=coalesce(ws.user_id,wd.user_id)
-    WHERE worker.role='caretaker' ORDER BY a.created_at DESC,a.id DESC`));
+    WHERE worker.role IN ('caretaker','cleaner') ORDER BY a.created_at DESC,a.id DESC`));
 });
 const persistDiscount=async(req,res)=>{
   const id=req.params.id?identifier.parse(req.params.id):null;
   const input=discount.parse(req.body);
   res.status(id?200:201).json(await transaction(async db=>{
-    first(await rows("SELECT id FROM users WHERE role IN ('admin','caretaker') AND id=$1 FOR NO KEY UPDATE",[input.user_id],db),'Zelador não encontrado.');
+    first(await rows("SELECT id FROM users WHERE role IN ('admin','caretaker','cleaner') AND id=$1 FOR NO KEY UPDATE",[input.user_id],db),'Profissional não encontrado.');
     const previous=id?first(await rows('SELECT amount,reason,notes,work_date,user_id FROM work_discounts WHERE id=$1 AND deleted_at IS NULL FOR UPDATE',[id],db)):null;
     await ensureWorkDay(db,input.user_id,input.work_date);
     const entry=await saveRecord(db,'work_discounts',{...input,...(id?{}:{created_by:req.user.id})},id);
@@ -427,7 +462,7 @@ api.delete('/discounts/:id',async (req,res)=>{
 api.get('/settings',async (_req,res)=>{
   const [[contact],[pix],[work],users]=await Promise.all([rows('SELECT * FROM app_settings'),rows('SELECT * FROM pix_settings'),rows('SELECT * FROM work_settings'),
     rows(`SELECT u.id,u.name,u.email,u.role,ARRAY(SELECT permission FROM user_permissions WHERE user_id=u.id) AS permissions
-      FROM users u WHERE u.role IN ('owner','caretaker') ORDER BY u.name`)]);
+      FROM users u WHERE u.role IN ('owner','caretaker','cleaner') ORDER BY u.name`)]);
   res.json({contact,pix,work,users});
 });
 api.put('/settings',write('manage_settings'),async(req,res)=>{
@@ -444,7 +479,8 @@ api.put('/settings',write('manage_settings'),async(req,res)=>{
   res.json({ok:true});
 });
 api.post('/accounts',write(),async(req,res)=>{
-  const input=z.object({name:short(),email:z.email(),password:z.string(),role:z.enum(['owner','caretaker']).default('owner')}).parse(req.body);
+  const input=z.object({name:short(),email:z.email(),password:z.string(),role:z.enum(['owner','caretaker','cleaner']).default('owner')}).parse(req.body);
+  if(input.role==='cleaner'&&!await workRentAvailable())throw new HttpError(503,'Aplique a atualização do perfil Limpeza no Neon.');
   const password_hash=await hashPassword(input.password);
   result(res,await transaction(async db=>{
     const user=await saveRecord(db,'users',{name:input.name,email:input.email.toLowerCase(),password_hash,role:input.role,must_change_password:true});
@@ -457,7 +493,7 @@ api.patch('/accounts/:id',write(),async(req,res)=>{
   const input=z.object({permissions:z.array(z.enum(['manage_settings','manage_rentals','manage_maintenance'])).max(3),password:z.string().optional()}).parse(req.body);
   const reset=input.password?await hashPassword(input.password):null;
   await transaction(async db=>{
-    const target=first(await rows("SELECT role FROM users WHERE id=$1 AND role IN ('owner','caretaker') FOR UPDATE",[id],db));
+    const target=first(await rows("SELECT role FROM users WHERE id=$1 AND role IN ('owner','caretaker','cleaner') FOR UPDATE",[id],db));
     await rows('DELETE FROM user_permissions WHERE user_id=$1',[id],db);
     for(const permission of new Set(target.role==='owner'?input.permissions:[])) await rows('INSERT INTO user_permissions VALUES($1,$2)',[id,permission],db);
     if(reset) {

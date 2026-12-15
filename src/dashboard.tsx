@@ -92,7 +92,7 @@ export function Dashboard({go,demo=false}:{go?:(path:string)=>void;demo?:boolean
         <div><dt>Valor bruto</dt><dd>{brl(totals.gross)}</dd></div>
         <div><dt>Descontos</dt><dd>{brl(totals.deductions)}</dd></div>
         <div><dt>Valor líquido</dt><dd>{brl(totals.net)}</dd></div>
-        <div><dt>Aluguel do zelador</dt><dd>{brl(totals.rent)}</dd></div>
+        {work.data?.workers.find((person:RecordData)=>person.id===worker)?.role!=='cleaner'&&<div><dt>Aluguel do zelador</dt><dd>{brl(totals.rent)}</dd></div>}
         <div><dt>Pagamento pessoal</dt><dd className={totals.personal<0?'negative-balance':undefined}>{brl(totals.personal)}</dd></div>
       </dl>}
     </section>

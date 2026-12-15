@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { ClipboardList, Copy, ExternalLink, LayoutGrid, List, Plus, Wrench } from 'lucide-react';
 import { api, brl, copy, dateLabel, duration, hour, localClock } from './services';
 import { PhotoPicker } from './photo-picker';
-import { Badge, can, DataTable, Empty, ErrorNotice, Form, Info, Loading, Modal, options, PageTitle, Select, Success, type Field, type RecordData, type User, useData } from './ui';
+import { Badge, can, DataTable, Empty, ErrorNotice, Form, Info, isWorkOperator, Loading, Modal, options, PageTitle, Select, Success, type Field, type RecordData, type User, useData } from './ui';
 import { MediaGallery } from './records';
 
 const categories=['Elétrica','Hidráulica','Chuveiro','Encanamento','Vazamento','Tomada','Iluminação','Portas e fechaduras','Estrutura','Limpeza','Outros'];
@@ -56,7 +56,7 @@ export function TicketDetail({id,user,onClose,saved}:{id:string;user:User;onClos
   const resident=user.role==='resident';
   const work=source.data?.work;
   const canAdjustRate=can(user,'manage_settings');
-  const canRecordHours=source.data?.workHoursAvailable && (user.role!=='caretaker'||!ticket?.assigned_to||ticket.assigned_to===user.id);
+  const canRecordHours=source.data?.workHoursAvailable && (!isWorkOperator(user)||!ticket?.assigned_to||ticket.assigned_to===user.id);
   const serviceDefaults={
     work_start:ticket?.started_at?localClock(ticket.started_at):'',
     work_end:localClock(ticket?.closed_at||new Date())

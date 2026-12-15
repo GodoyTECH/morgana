@@ -1,0 +1,25 @@
+{
+  "id": "/app/limpeza/",
+  "name": "Morgana Limpeza",
+  "short_name": "Limpeza",
+  "lang": "pt-BR",
+  "start_url": "/app/limpeza/",
+  "scope": "/app/limpeza/",
+  "display": "standalone",
+  "theme_color": "#F8F7F3",
+  "background_color": "#F8F7F3",
+  "icons": [
+    {
+      "src": "/pwa/limpeza-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/pwa/limpeza-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
